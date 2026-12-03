@@ -67,11 +67,11 @@ public class ShadowFiles implements Closeable {
      * @param nrays number of rays
      * @param pFile default file
      * @throws java.io.FileNotFoundException
-     * @throws shadowfileconverter.ShadowFiles.EndOfLineException thrown when
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.EndOfLineException thrown when
      * end of line is reached
-     * @throws shadowfileconverter.ShadowFiles.FileIsCorruptedException thrown
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.FileIsCorruptedException thrown
      * when the integer column or ray number can not be interpreted
-     * @throws shadowfileconverter.ShadowFiles.FileNotOpenedException thrown
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.FileNotOpenedException thrown
      * when the user cancels file opening
      * @throws java.lang.InterruptedException
      * @throws java.lang.reflect.InvocationTargetException
@@ -226,9 +226,9 @@ public class ShadowFiles implements Closeable {
      * data
      * @throws java.io.EOFException when there are no more rays
      * @throws java.io.IOException
-     * @throws shadowfileconverter.ShadowFiles.EndOfLineException thrown when
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.EndOfLineException thrown when
      * the number of columns is less then specified
-     * @throws shadowfileconverter.ShadowFiles.FileIsCorruptedException thrown
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.FileIsCorruptedException thrown
      * when the record can not be interpreted
      */
     public synchronized void read(double[] rayData) throws EOFException, IOException, EndOfLineException, FileIsCorruptedException {
@@ -406,7 +406,7 @@ public class ShadowFiles implements Closeable {
     }
 
     /**
-     * invoke and wait but check that whether it is EDT
+     * Invoke and wait but check that whether it is EDT
      *
      * @param fn a Runnable object
      * @throws java.lang.InterruptedException
