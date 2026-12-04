@@ -56,6 +56,7 @@ import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.io.IOAccess; // Import the updated IO access controls
 import org.graalvm.polyglot.HostAccess;
+import org.graalvm.polyglot.PolyglotAccess;
 import org.graalvm.polyglot.Value;
 
 /*
@@ -84,9 +85,9 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         this.maxRayNumberBox = getIntegerFormattedTextField(100000, 1, 10000000);
         this.beginColumn = getIntegerFormattedTextField(1, 1, ShadowFiles.MAX_NCOL);
         this.endColumn = getIntegerFormattedTextField(18, 1, ShadowFiles.MAX_NCOL);
-        
+
         // Defining a default script
-        pyscript="";
+        pyscript = "";
 
         initComponents();
         ButtonGroup LFGroup = new ButtonGroup();
@@ -303,6 +304,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         Context context = Context.newBuilder("python")
                 .allowIO(IOAccess.ALL)
                 .allowHostAccess(HostAccess.ALL)
+                .allowPolyglotAccess(PolyglotAccess.ALL)
                 .allowHostClassLookup(s -> true)
                 .build();
 
@@ -331,7 +333,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                             return processedRays;
                         }
                         shadowFileRead.read(ray);
-                        
+
                         // Expose the Java object to Python
                         context.getPolyglotBindings().putMember("currentray", ray);
 
@@ -343,6 +345,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                                 JOptionPane.showMessageDialog(null, "Python error!", "Error",
                                         JOptionPane.ERROR_MESSAGE);
                                 System.out.println(ex.getSourceLocation());
+                                System.out.println(ex.getMessage());
                             } else if (ex.isHostException()) {
                                 JOptionPane.showMessageDialog(null, "Java in Python error!", "Error",
                                         JOptionPane.ERROR_MESSAGE);
