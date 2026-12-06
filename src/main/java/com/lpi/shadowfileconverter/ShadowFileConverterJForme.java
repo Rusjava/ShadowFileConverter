@@ -16,8 +16,6 @@
  */
 package com.lpi.shadowfileconverter;
 
-import static TextUtilities.MyTextUtilities.*;
-
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GridLayout;
@@ -26,6 +24,8 @@ import java.io.EOFException;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
+import java.text.NumberFormat;
+import java.text.ParseException;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JLabel;
@@ -49,6 +49,8 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
+import javax.swing.text.DefaultFormatterFactory;
+import javax.swing.text.NumberFormatter;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.html.HTMLDocument;
 import javax.swing.text.html.HTMLEditorKit;
@@ -84,9 +86,9 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     public ShadowFileConverterJForme() {
         this.maxNrays = 100000;
         this.direction = false;
-        this.maxRayNumberBox = getIntegerFormattedTextField(100000, 1, 10000000);
-        this.beginColumn = getIntegerFormattedTextField(1, 1, ShadowFiles.MAX_NCOL);
-        this.endColumn = getIntegerFormattedTextField(18, 1, ShadowFiles.MAX_NCOL);
+        this.maxRayNumberBox = createIntegerField(100000, 1, 10000000);
+        this.beginColumn = createIntegerField(1, 1, ShadowFiles.MAX_NCOL);
+        this.endColumn = createIntegerField(18, 1, ShadowFiles.MAX_NCOL);
 
         initComponents();
         ButtonGroup LFGroup = new ButtonGroup();
@@ -94,6 +96,53 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         LFGroup.add(SystemJRadioButtonMenuItem);
         LFGroup.add(NimbusJRadioButtonMenuItem);
         UIManager.addPropertyChangeListener(e -> SwingUtilities.updateComponentTreeUI(this));
+    }
+
+    /**
+     * Creates a text field that only accepts whole numbers inside a range.
+     *
+     * @param value initial value
+     * @param min smallest accepted value
+     * @param max largest accepted value
+     * @return the configured text field
+     */
+    private static JFormattedTextField createIntegerField(int value, int min, int max) {
+        DefaultFormatterFactory factory = new DefaultFormatterFactory(
+                createIntegerFormatter(min, max),
+                createIntegerFormatter(min, max),
+                createIntegerFormatter(min, max));
+        return new JFormattedTextField(factory, Integer.valueOf(value));
+    }
+
+    /**
+     * Creates a whole-number formatter bounded by the supplied range.
+     *
+     * @param min smallest accepted value
+     * @param max largest accepted value
+     * @return the configured formatter
+     */
+    private static NumberFormatter createIntegerFormatter(int min, int max) {
+        NumberFormatter formatter = new NumberFormatter(NumberFormat.getIntegerInstance(Locale.ROOT));
+        formatter.setValueClass(Integer.class);
+        formatter.setMinimum(Integer.valueOf(min));
+        formatter.setMaximum(Integer.valueOf(max));
+        formatter.setAllowsInvalid(true);
+        formatter.setCommitsOnValidEdit(false);
+        return formatter;
+    }
+
+    /**
+     * Pushes the text currently displayed in a formatted field into its value.
+     * Invalid text is discarded and replaced by the last valid value.
+     *
+     * @param field field to commit
+     */
+    private static void commitField(JFormattedTextField field) {
+        try {
+            field.commitEdit();
+        } catch (ParseException ex) {
+            field.setValue(field.getValue());
+        }
     }
 
     /**
@@ -526,7 +575,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     private void AboutjMenuItemActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_AboutjMenuItemActionPerformed
         // TODO add your handling code here:
         JOptionPane.showMessageDialog(null,
-                "<html>Shadow file convertion. <br>Version: 3.0 <br>Date: December 2026. <br>Author: Ruslan Feshchenko</html>",
+                "<html>Shadow file conversion. <br>Version: 3.0 <br>Date: December 2026. <br>Author: Ruslan Feshchenko</html>",
                 "About ShadowFileConverter", 1);
     }//GEN-LAST:event_AboutjMenuItemActionPerformed
 
@@ -557,6 +606,9 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 JOptionPane.OK_CANCEL_OPTION);
         //Reading values and checking if eCol >= bCol
         if (option == JOptionPane.OK_OPTION) {
+            commitField(maxRayNumberBox);
+            commitField(beginColumn);
+            commitField(endColumn);
             maxNrays = (Integer) maxRayNumberBox.getValue();
             bCol = (Integer) beginColumn.getValue();
             eCol = (Integer) endColumn.getValue();

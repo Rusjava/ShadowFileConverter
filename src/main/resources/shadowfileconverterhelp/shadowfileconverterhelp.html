@@ -15,7 +15,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-version: 0.1
+version: 3.0
 -->
 <html>
     <head> 
@@ -42,22 +42,25 @@ version: 0.1
             </div>
             <div id="i1">
                 <h2 class="header">Changing conversion parameters</h2>
-                <p>Select <em>Options -> Parameter...</em> and in the new window enter the maximum number of rays to process and the first 
-                    and last columns to write into the text file. The last option is only available if the conversion from
+                <p>Select <em>Options -&gt; Parameters...</em> and in the new window enter the maximum number of rays to process and the first
+                    and last columns to write into the text file. The column options are only available if the conversion from
                     binary files to text files is selected in the main program window.
                 </p>
             </div>
             <div id="i2">
                 <h2 class="header">Adjusting Look &amp; Feel</h2>
-                <p>Select <em>Options -> Look&amp;Feel...</em> and choose a new Look &amp; Feel. There options are available:
-                    default, which is the <code>Metal</code> Look &amp; Feel; <code>System</code> Look &amp; Feel; and 
+                <p>Select <em>Options -&gt; Look&amp;Feel</em> and choose a new Look &amp; Feel. These options are available:
+                    default, which is the <code>Metal</code> Look &amp; Feel; <code>System</code> Look &amp; Feel; and
                     <code>Nimbus</code> Look &amp; Feel.
                 </p>
             </div>
             <div id="i3">
                 <h2 class="header">Running scripts</h2>
-                <p>Select <em>Options -> Scripts...</em> and in the window that appears type a new script in a subset of <code>Tcl</code> language
-                    to manipulate the data in <code>SHADOW</code> files.
+                <p>Select <em>Options -&gt; Script...</em> and in the window that appears type a <code>Python 3</code> script
+                    that is executed once for every ray during conversion. The current ray is available as the Java
+                    <code>double[]</code> named <code>ray</code>; changes made to it are written to the output. Leave the
+                    editor empty to disable scripting. If the script raises an error, the error is reported and the
+                    conversion stops.
                 </p>
             </div>
             <div id="i4">
@@ -76,7 +79,7 @@ version: 0.1
             </form>
         </div>
         <div class="footer">
-            &copy; Copyright Ruslan Feshchenko, July 2015
+            &copy; Copyright Ruslan Feshchenko, 2026. Version 3.0.
         </div>
     </body>
 </html>

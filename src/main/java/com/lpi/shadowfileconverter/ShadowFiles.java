@@ -46,7 +46,7 @@ import javax.swing.SwingUtilities;
  * General class for reading/writing Shadow files
  *
  * @author Ruslan Feshchenko
- * @version 2.0
+ * @version 3.0
  */
 public class ShadowFiles implements Closeable {
 
@@ -85,11 +85,42 @@ public class ShadowFiles implements Closeable {
      */
     public ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile) throws IOException,
             EndOfLineException, FileIsCorruptedException, FileNotOpenedException, InterruptedException, InvocationTargetException {
+        this(write, binary, ncol, nrays, pFile, true);
+    }
+
+    /**
+     * Constructor with an explicit interactive switch. When {@code interactive}
+     * is false no Swing dialog is shown, which makes the class usable without a
+     * graphical environment. The application always uses the public
+     * five-argument constructor.
+     *
+     * @param write false - open for reading, true - open for writing
+     * @param binary false - open for text I/O, true - open for binary I/O
+     * @param ncol number of columns
+     * @param nrays number of rays
+     * @param pFile file to use; mandatory in non-interactive mode
+     * @param interactive whether file choosers and overwrite prompts are shown
+     * @throws java.io.FileNotFoundException
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.EndOfLineException thrown when
+     * end of line is reached
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.FileIsCorruptedException thrown
+     * when the integer column or ray number can not be interpreted
+     * @throws com.lpi.shadowfileconverter.ShadowFiles.FileNotOpenedException thrown
+     * when the user cancels file opening
+     * @throws java.lang.InterruptedException
+     * @throws java.lang.reflect.InvocationTargetException
+     */
+    ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile, boolean interactive)
+            throws IOException, EndOfLineException, FileIsCorruptedException, FileNotOpenedException,
+            InterruptedException, InvocationTargetException {
         if (ncol < 1 || ncol > MAX_NCOL) {
             throw new IllegalArgumentException("ncol must be between 1 and " + MAX_NCOL);
         }
         if (nrays < 0) {
             throw new IllegalArgumentException("nrays must not be negative");
+        }
+        if (!interactive && pFile == null) {
+            throw new IllegalArgumentException("A file is required in non-interactive mode");
         }
         this.write = write;
         this.binary = binary;
@@ -97,9 +128,23 @@ public class ShadowFiles implements Closeable {
         this.nrays = nrays;
         this.rayCounter = 0;
         this.file = pFile;
+        boolean proceed;
+        if (interactive) {
+            if (write) {
+                proceed = openWrite(binary
+                        ? "Choose a binary file to save a ray set in"
+                        : "Choose a text file to save a ray set in");
+            } else {
+                proceed = openRead(binary
+                        ? "Choose a binary file with ray data"
+                        : "Choose a text file with ray data");
+            }
+        } else {
+            proceed = true;
+        }
         if (write) {
             if (binary) {
-                if (openWrite("Choose a binary file to save a ray set in")) {
+                if (proceed) {
                     targetFile = file;
                     tempFile = createTempFile(targetFile);
                     try {
@@ -118,7 +163,7 @@ public class ShadowFiles implements Closeable {
                     throw new FileNotOpenedException();
                 }
             } else {
-                if (openWrite("Choose a text file to save a ray set in")) {
+                if (proceed) {
                     targetFile = file;
                     tempFile = createTempFile(targetFile);
                     try {
@@ -139,7 +184,7 @@ public class ShadowFiles implements Closeable {
             }
         } else {
             if (binary) {
-                if (openRead("Choose a binary file with ray data")) {
+                if (proceed) {
                     stream = new DataInputStream(new BufferedInputStream(new FileInputStream(file)));
                     try {
                         if (readLittleEndianInt() != 12) {
@@ -164,7 +209,7 @@ public class ShadowFiles implements Closeable {
                     throw new FileNotOpenedException();
                 }
             } else {
-                if (openRead("Choose a text file with ray data")) {
+                if (proceed) {
                     stream = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8);
                     String line = ((BufferedReader) stream).readLine();
                     if (line == null) {
@@ -225,7 +270,7 @@ public class ShadowFiles implements Closeable {
     private int readRecordMarker() throws IOException, FileIsCorruptedException {
         byte[] tmp = new byte[4];
         int count = ((DataInputStream) stream).read(tmp, 0, 4);
-        if (count == 0) {
+        if (count < 0) {
             return -1;
         }
         if (count < 4) {

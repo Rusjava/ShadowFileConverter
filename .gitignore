@@ -1,3 +1,5 @@
 /dist/
 /build/
 /target/
+/nbproject/private/
+/src/main/resources/venv/
