@@ -1,55 +1,116 @@
 /**
-* A stylesheet for the Shadow file converter help file
-*
-*   Created on : Jul 7, 2015, 8:09:31 PM
-*   Author     : Ruslan Feshchenko
-*/
+ * Stylesheet for the Shadow File Converter help pages.
+ *
+ * The viewer inlines this file into every rendered page because Swing's HTML
+ * renderer does not load external stylesheets on its own. Keep the rules
+ * limited to properties supported by javax.swing.text.html: colours,
+ * typography, margins, padding, borders, and backgrounds.
+ *
+ * Copyright (C) 2026 Ruslan Feshchenko
+ */
+
+body {
+    background-color: #eef1f4;
+    color: #1f2933;
+    font-family: sans-serif;
+    font-size: 12px;
+    margin: 10px;
+}
+
+.page {
+    background-color: #ffffff;
+    border-style: solid;
+    border-width: 1px;
+    border-color: #c7d0d9;
+    padding: 16px;
+}
 
 .header {
-    text-align: center;
-    text-decoration: underline;
-}
-
-.intro {
-    border-style: ridge;
-    border-width: 2px;
-    border-color: blue;
-    padding: 10px;
-    padding-top: 0px;
+    color: #12355b;
+    font-size: 18px;
+    font-weight: bold;
+    margin-top: 0px;
     margin-bottom: 10px;
-    background-color: aqua;
+    text-align: left;
+    text-decoration: none;
 }
 
-.footer {
-    border-top-style: solid;
-    border-width: 2px;
-    border-color: blue;
-    text-align: center;
-    padding-top: 10px;
-    margin-top: 10px;
-    background-color: yellow;
+h3 {
+    color: #1a5fb4;
+    font-size: 14px;
+    font-weight: bold;
+    margin-top: 14px;
+    margin-bottom: 5px;
 }
 
-.content {
-    border-style: ridge;
-    border-color: gray;
-    border-width: 2px;
-    padding: 10px;
-    background-color: orange;
+p {
+    margin-top: 4px;
+    margin-bottom: 8px;
 }
 
-.content div {
-    height: 120px;
+ul, ol {
+    margin-top: 4px;
+    margin-bottom: 8px;
 }
 
-.content h2 {
-    padding-top: 0px;
+li {
+    margin-bottom: 3px;
 }
 
-.controls {
-    text-align:center;
+strong {
+    color: #12355b;
 }
 
 em {
-    color: blue;
+    color: #12355b;
+    font-style: italic;
+}
+
+code {
+    color: #9b1c1c;
+    font-family: monospace;
+}
+
+pre {
+    background-color: #f4f7fa;
+    border-style: solid;
+    border-width: 1px;
+    border-color: #c7d0d9;
+    color: #1f2933;
+    font-family: monospace;
+    margin-top: 8px;
+    margin-bottom: 10px;
+    padding: 10px;
+}
+
+.note {
+    background-color: #fff7e0;
+    border-style: solid;
+    border-width: 1px;
+    border-color: #d9b44a;
+    margin-top: 10px;
+    margin-bottom: 10px;
+    padding: 10px;
+}
+
+.warning {
+    background-color: #fdecea;
+    border-style: solid;
+    border-width: 1px;
+    border-color: #c0392b;
+    margin-top: 10px;
+    margin-bottom: 10px;
+    padding: 10px;
+}
+
+.footer {
+    color: #52606d;
+    font-size: 10px;
+    margin-top: 16px;
+    padding-top: 8px;
+    text-align: center;
+}
+
+a {
+    color: #1a5fb4;
 }
