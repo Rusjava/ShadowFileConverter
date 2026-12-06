@@ -1,6 +1,6 @@
 <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">
 <!--
-Copyright (C) 2015 Ruslan Feshchenko
+Copyright (C) 2026 Ruslan Feshchenko
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by
@@ -17,69 +17,191 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 version: 3.0
 -->
-<html>
-    <head> 
+<html lang="en">
+    <head>
         <meta http-equiv="content-type" content="text/html; charset=UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>Shadow File Converter Help</title>
         <link href="shadowfileconverterhelp.css" type="text/css" rel="stylesheet">
-        <title>How to use the Shadow file converter</title>
     </head>
     <body>
-        <div id="int" class="intro">
-            <h2 class="header">Introduction</h2>
-            <p>The Shadow file converter transforms binary <code>SHADOW</code> files containing ray sets such as <code>BEGIN.DAT</code>
-                to text files while preserving their structure. The converter can also convert these text files back into the 
-                binary Shadow format.</p>
+        <div id="i0" class="page">
+            <h2 class="header">Overview</h2>
+            <p><strong>Shadow File Converter</strong> converts SHADOW ray sets between the
+                binary Fortran record format and a readable text format. It can also export a
+                range of columns and run a Python script on every ray while converting.</p>
+            <ul>
+                <li><strong>Binary to text</strong> for inspection, editing, or processing with
+                    other tools.</li>
+                <li><strong>Text to binary</strong> to turn an edited ray set back into a
+                    SHADOW input file.</li>
+                <li><strong>Column projection</strong> to keep only the columns you need.</li>
+                <li><strong>Python scripting</strong> to transform each ray on the fly.</li>
+            </ul>
+            <p>Both directions support files with 1 to 18 columns. Results are written safely:
+                an interrupted or failed conversion never replaces an existing destination
+                file.</p>
+            <div class="note"><strong>Requirements:</strong> Java 26 or newer. Java 26 is
+                recommended because GraalPy, the Python engine, runs optimised on Java 25 and
+                26. On Java 27 and newer the engine falls back to its interpreter, which is
+                slower but fully functional.</div>
         </div>
-        <div class="content">
-            <div id="i0">
-                <h2 class="header">How to perform conversion</h2>
-                <p id="par">From the drop down menu choose the direction of conversion: from a binary <code>SHADOW</code> file to 
-                    a text file or from a text file to a binary <code>SHADOW</code> file. Press <em>START</em> button and choose a source and 
-                    destination files. The conversion process begins and its progress can be observed by looking at
-                    the progress bar. The process can be interrupted by pressing the <em>STOP</em> button (former <em>START</em> button).
-                </p>
-            </div>
-            <div id="i1">
-                <h2 class="header">Changing conversion parameters</h2>
-                <p>Select <em>Options -&gt; Parameters...</em> and in the new window enter the maximum number of rays to process and the first
-                    and last columns to write into the text file. The column options are only available if the conversion from
-                    binary files to text files is selected in the main program window.
-                </p>
-            </div>
-            <div id="i2">
-                <h2 class="header">Adjusting Look &amp; Feel</h2>
-                <p>Select <em>Options -&gt; Look&amp;Feel</em> and choose a new Look &amp; Feel. These options are available:
-                    default, which is the <code>Metal</code> Look &amp; Feel; <code>System</code> Look &amp; Feel; and
-                    <code>Nimbus</code> Look &amp; Feel.
-                </p>
-            </div>
-            <div id="i3">
-                <h2 class="header">Running scripts</h2>
-                <p>Select <em>Options -&gt; Script...</em> and in the window that appears type a <code>Python 3</code> script
-                    that is executed once for every ray during conversion. The current ray is available as the Java
-                    <code>double[]</code> named <code>ray</code>; changes made to it are written to the output. Leave the
-                    editor empty to disable scripting. If the script raises an error, the error is reported and the
-                    conversion stops.
-                </p>
-            </div>
-            <div id="i4">
-                <h2 class="header">Displaying help</h2>
-                <p>Select <em>Help -> Help topics...</em> to show this help file. Select <em>Help -> About...</em> to view information about 
-                    this program. 
-                </p>
-            </div>
+
+        <div id="i1" class="page">
+            <h2 class="header">Converting files</h2>
+            <ol>
+                <li>Choose the conversion direction in the drop-down list at the top of the
+                    main window.</li>
+                <li>Press <em>Start</em>.</li>
+                <li>Select the source file, then the destination file.</li>
+                <li>Watch the progress bar. Press <em>Stop</em> to cancel the conversion.</li>
+            </ol>
+            <p>The progress panel reports how many rays were processed or that the conversion
+                was interrupted. The main controls are disabled while a conversion is
+                running.</p>
+            <h3>Destination and overwrite rules</h3>
+            <ul>
+                <li>If the destination already exists, you are asked before it is replaced.
+                    Choosing <em>No</em> cancels the conversion without changing the file.</li>
+                <li>The source and destination must be different files.</li>
+                <li>If the destination cannot be created, the conversion stops and the source
+                    is left untouched.</li>
+            </ul>
         </div>
-        <div class="controls">
-            <form action="#">
-                <p>
-                    <input type="submit" value="Previous" name="back">
-                    <input type="submit" value="Next" name="next">
-                </p>
-            </form>
+
+        <div id="i2" class="page">
+            <h2 class="header">Conversion parameters</h2>
+            <p>Select <em>Options -&gt; Parameters...</em> to change the settings used by the
+                next conversion.</p>
+            <h3>Maximum number of rays</h3>
+            <p>Limits how many rays are processed. If the file contains fewer rays, all of them
+                are converted; if it contains more, only the requested number is written. This
+                is useful for quick test conversions of large files.</p>
+            <h3>Exported columns</h3>
+            <p>For binary-to-text conversion, <em>First column</em> and <em>Last column</em>
+                select the range to export. Columns are numbered from 1 to 18. If the last
+                column is smaller than the first, it is raised to the first column; values
+                beyond the file's column count are clamped to the file. The column options are
+                disabled when converting text to binary.</p>
+            <div class="note">A Python script always receives the complete ray, including
+                columns that are not exported. Projection is applied after the script has
+                run.</div>
         </div>
-        <div class="footer">
-            &copy; Copyright Ruslan Feshchenko, 2026. Version 3.0.
+
+        <div id="i3" class="page">
+            <h2 class="header">File formats</h2>
+            <h3>Text files</h3>
+            <p>The first line contains the number of columns and the number of rays, separated
+                by whitespace. Each following line contains one ray with one value per
+                column:</p>
+            <pre>18 2
+-1.0 0.0 0.0 ... (18 values)
+1.0 2.0 3.0 ... (18 values)</pre>
+            <p>Text files are UTF-8. Values are written with Java's shortest exact
+                representation, so converting binary to text and back preserves every finite
+                double exactly. A line with fewer values than the declared column count is
+                reported as an error; values beyond the declared count are ignored.</p>
+            <h3>Binary files</h3>
+            <p>Binary files use Fortran 77 unformatted records with 4-byte little-endian
+                integers and IEEE-754 doubles:</p>
+            <ul>
+                <li><strong>Header record:</strong> 12, columns, rays, reserved (0), 12.</li>
+                <li><strong>Ray record:</strong> a leading marker equal to columns * 8, the ray
+                    values, and the same marker as a trailer.</li>
+            </ul>
+            <p>The column count must be between 1 and 18, the ray count must not be negative,
+                and the reserved flags must be zero. Files that violate these rules are
+                rejected as corrupted instead of being partially converted.</p>
+        </div>
+
+        <div id="i4" class="page">
+            <h2 class="header">Python scripting</h2>
+            <p>Select <em>Options -&gt; Script...</em> to enter a Python 3 script. The script
+                runs once for every ray during conversion. The current ray is available as the
+                Java <code>double[]</code> named <code>ray</code>; changes made to the array
+                are written to the output.</p>
+            <pre># Normalise the first two columns of every ray
+length = (ray[0] * ray[0] + ray[1] * ray[1]) ** 0.5
+if length != 0.0:
+    ray[0] = ray[0] / length
+    ray[1] = ray[1] / length</pre>
+            <ul>
+                <li>Leave the editor empty to disable scripting. The Python engine is only
+                    started when a script is present.</li>
+                <li>The script receives all source columns, before any column projection.</li>
+                <li>If the script raises an error, the first error is reported with its source
+                    location and the conversion stops. The destination file is left
+                    unchanged.</li>
+            </ul>
+            <div class="note">Scripts run once per ray. Keep them fast and avoid file or network
+                I/O when converting large ray sets.</div>
+        </div>
+
+        <div id="i5" class="page">
+            <h2 class="header">Safety and error handling</h2>
+            <p>Conversions are written to a temporary file in the destination folder and moved
+                into place only after every ray has been written successfully. This means:</p>
+            <ul>
+                <li>Pressing <em>Stop</em>, closing the program, or hitting an error removes
+                    the temporary output and leaves an existing destination file untouched.</li>
+                <li>A successful conversion replaces the destination in one step, so readers
+                    never see a partially written file.</li>
+                <li>The source and destination cannot be the same file.</li>
+            </ul>
+            <p>Errors are reported in a dialog and in the progress panel. Common messages are
+                explained in the troubleshooting section.</p>
+            <div class="note"><strong>Note:</strong> when the destination already exists, the
+                overwrite question appears before the conversion starts. Declining the question
+                cancels the whole operation.</div>
+        </div>
+
+        <div id="i6" class="page">
+            <h2 class="header">Troubleshooting</h2>
+            <h3>"The file is corrupted!"</h3>
+            <p>The header or a record marker does not match the selected format. Check that the
+                conversion direction matches the file: text files cannot be read as binary
+                files and vice versa. Also check the declared column and ray counts.</p>
+            <h3>"The number of columns is less than specified on line N"</h3>
+            <p>A text line has fewer values than the header declares. Add the missing values or
+                correct the header count.</p>
+            <h3>"I/O error during file conversion"</h3>
+            <p>The program could not read or write a file. Check permissions, free disk space,
+                and whether another program is using the file.</p>
+            <h3>"The end of file has been reached!"</h3>
+            <p>The file ended before all rays declared in its header could be read. Check the
+                ray count in the header and whether the file was copied or truncated
+                completely.</p>
+            <h3>Script errors</h3>
+            <p>The dialog shows the Python message and, when available, the source location.
+                Fix the script and start the conversion again; the previous destination is
+                unchanged.</p>
+            <h3>The column options are disabled</h3>
+            <p>Column projection is only available for binary-to-text conversion. Switch the
+                direction to enable the first and last column fields.</p>
+            <h3>Conversion is slower than expected</h3>
+            <p>A Python script is executed for every ray, so a complex script dominates the run
+                time. In addition, GraalPy uses its optimised runtime on Java 25 and 26 and its
+                interpreter on Java 27 and newer. Running the program on Java 26 is recommended
+                for script-heavy conversions.</p>
+        </div>
+
+        <div id="i7" class="page">
+            <h2 class="header">Appearance, help, and license</h2>
+            <h3>Look &amp; Feel</h3>
+            <p>Select <em>Options -&gt; Look&amp;Feel</em> to choose the Metal, system, or
+                Nimbus appearance. The change applies immediately.</p>
+            <h3>This help window</h3>
+            <ul>
+                <li>Choose a section from the <em>Section</em> list to jump directly to it.</li>
+                <li>Use <em>Previous</em> and <em>Next</em>, or Alt+Left and Alt+Right, to move
+                    between sections.</li>
+                <li>Press Esc or <em>Close</em> to close the window. The window can be
+                    resized.</li>
+            </ul>
+            <h3>About the program</h3>
+            <p>Select <em>Help -&gt; About...</em> to see the version and author. Shadow File
+                Converter is distributed under the GNU General Public License, version 3 or
+                later.</p>
+            <p class="footer">Copyright Ruslan Feshchenko, 2026. Version 3.0.</p>
         </div>
     </body>
 </html>
