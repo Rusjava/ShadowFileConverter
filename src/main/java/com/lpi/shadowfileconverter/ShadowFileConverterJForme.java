@@ -17,7 +17,6 @@
 package com.lpi.shadowfileconverter;
 
 import java.awt.BorderLayout;
-import java.awt.Dimension;
 import java.awt.GridLayout;
 import java.io.IOException;
 import java.io.EOFException;
@@ -36,12 +35,9 @@ import javax.swing.border.TitledBorder;
 import javax.swing.BorderFactory;
 import javax.swing.ButtonGroup;
 import javax.swing.JScrollPane;
-import javax.swing.JEditorPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import java.awt.event.ItemEvent;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
 import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.CancellationException;
@@ -51,10 +47,6 @@ import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
 import javax.swing.text.DefaultFormatterFactory;
 import javax.swing.text.NumberFormatter;
-import javax.swing.text.BadLocationException;
-import javax.swing.text.html.HTMLDocument;
-import javax.swing.text.html.HTMLEditorKit;
-import javax.swing.text.html.FormSubmitEvent;
 
 import org.graalvm.polyglot.Context;
 import org.graalvm.polyglot.PolyglotException;
@@ -644,90 +636,10 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         }
     }//GEN-LAST:event_ScriptJMenuItemActionPerformed
     /*
-     * Displaying help from a html resource file
+     * Displays the bundled help pages
      */
     private void HelpJMenuItemActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_HelpJMenuItemActionPerformed
-        // Creating JEditorPane to display the help file
-        JEditorPane textArea = new JEditorPane();
-        textArea.setPreferredSize(new Dimension(600, 400));
-        textArea.setEditable(false);
-        int PART_NUMBER = 5;
-        int[] currentPart = {0};
-        String[] strParts = new String[PART_NUMBER];
-        String lastTag = "</div>";
-        String firstTagBegin = "<div id=\"i";
-        String firstTagEnd = "\">";
-        StringBuilder builder = new StringBuilder();
-
-        //Registering PropertyChangeListerner to perform some actions when a document has loaded
-        textArea.addPropertyChangeListener(pevt -> {
-            if (pevt.getPropertyName().equals("page")) {
-                //Getting the HTML document 
-                HTMLDocument doc = (HTMLDocument) textArea.getDocument();
-                try {
-                    //Hiding all changeble parts except the first part
-                    doc.setInnerHTML(doc.getElement("i0").getParentElement(), strParts[currentPart[0]]);
-                } catch (BadLocationException | IOException ex) {
-                    Logger.getLogger(ShadowFileConverterJForme.class.getName()).log(Level.SEVERE, null, ex);
-                }
-                //Disabling automatic handling of form submission events
-                ((HTMLEditorKit) textArea.getEditorKit()).setAutoFormSubmission(false);
-            }
-        });
-
-        //Registering a new hypertext link listerner for form submit events
-        textArea.addHyperlinkListener(hevt -> {
-            if (hevt instanceof FormSubmitEvent) {
-                //Determining which button was pressed and incrementing or decrementing the index
-                int prevInd = currentPart[0];
-                currentPart[0] = ((FormSubmitEvent) hevt).getData().equals("back=Back")
-                        ? (--currentPart[0] + PART_NUMBER) % PART_NUMBER : ++currentPart[0] % PART_NUMBER;
-                HTMLDocument doc = (HTMLDocument) textArea.getDocument();
-                //Changing content based on the updated index
-                try {
-                    doc.setInnerHTML(doc.getElement("i" + prevInd).getParentElement(), strParts[currentPart[0]]);
-                } catch (BadLocationException | IOException ex) {
-                    Logger.getLogger(ShadowFileConverterJForme.class.getName()).log(Level.SEVERE, null, ex);
-                }
-            }
-        });
-
-        //Reading the help file into a stringbuilder
-        try (BufferedReader stream = new BufferedReader(new InputStreamReader(ShadowFileConverterJForme.class.
-                getResourceAsStream("/shadowfileconverterhelp/shadowfileconverterhelp.html")))) {
-            for (String line = stream.readLine(); line != null; line = stream.readLine()) {
-                builder.append(line).append("\n");
-            }
-        } catch (IOException ex) {
-            JOptionPane.showMessageDialog(null, "Error in the help file!", "Error",
-                    JOptionPane.ERROR_MESSAGE);
-        }
-
-        //Reading the HTML help file
-        try {
-            textArea.setPage(ShadowFileConverterJForme.class.
-                    getResource("/shadowfileconverterhelp/shadowfileconverterhelp.html"));
-        } catch (IOException e) {
-            JOptionPane.showMessageDialog(null, "Error in the help file!", "Error",
-                    JOptionPane.ERROR_MESSAGE);
-            return;
-        }
-
-        //Separating strings with changeble parts of the HTML
-        for (int i = 0; i < PART_NUMBER - 1; i++) {
-            int ind = builder.indexOf(firstTagBegin + i + firstTagEnd);
-            strParts[i] = builder.substring(ind, builder.indexOf(lastTag, ind) + 6);
-        }
-        strParts[PART_NUMBER - 1] = builder.substring(builder.indexOf(firstTagBegin + (PART_NUMBER - 1) + firstTagEnd),
-                builder.indexOf(lastTag, builder.indexOf(firstTagBegin + (PART_NUMBER - 1) + firstTagEnd)) + 6);
-
-        //Creating a scroll pane and label
-        JScrollPane scrollPane = new JScrollPane();
-        scrollPane.setVerticalScrollBarPolicy(JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED);
-        scrollPane.getViewport().add(textArea, BorderLayout.CENTER);
-        Object[] message = {new JLabel("Program description", SwingConstants.CENTER), scrollPane};
-        //Showing help
-        JOptionPane.showMessageDialog(null, message, "Help", JOptionPane.INFORMATION_MESSAGE);
+        HelpViewer.showHelp(this);
     }//GEN-LAST:event_HelpJMenuItemActionPerformed
 
     private void DefaultJRadioButtonMenuItemItemStateChanged(java.awt.event.ItemEvent evt) {//GEN-FIRST:event_DefaultJRadioButtonMenuItemItemStateChanged
