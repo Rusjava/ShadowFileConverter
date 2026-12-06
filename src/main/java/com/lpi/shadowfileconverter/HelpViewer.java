@@ -17,6 +17,7 @@
 package com.lpi.shadowfileconverter;
 
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dialog;
 import java.awt.Dimension;
@@ -28,12 +29,14 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JComponent;
@@ -43,9 +46,13 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultHighlighter;
+import javax.swing.text.Highlighter;
 
 /**
  * A small, self-contained viewer for the bundled HTML help pages.
@@ -73,6 +80,8 @@ public final class HelpViewer {
             Pattern.compile("<h2\\b[^>]*>(.*?)</h2>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern TAG = Pattern.compile("<[^>]+>");
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
+    private static final Highlighter.HighlightPainter MATCH_PAINTER =
+            new DefaultHighlighter.DefaultHighlightPainter(new Color(255, 235, 59));
 
     private final JDialog dialog;
     private final JEditorPane content;
@@ -80,10 +89,13 @@ public final class HelpViewer {
     private final JButton previousButton;
     private final JButton nextButton;
     private final JComboBox<String> sectionBox;
+    private final JTextField findField;
+    private final JLabel findStatus;
     private final List<HelpPage> pages;
     private final String stylesheet;
     private int currentPage;
     private boolean syncingSectionBox;
+    private String lastNeedle = "";
 
     /**
      * One page of the help document.
@@ -108,6 +120,8 @@ public final class HelpViewer {
         this.previousButton = new JButton("Previous");
         this.nextButton = new JButton("Next");
         this.sectionBox = new JComboBox<>(sectionTitles());
+        this.findField = new JTextField(12);
+        this.findStatus = new JLabel(" ");
 
         buildUi();
         showPage(0);
@@ -259,6 +273,16 @@ public final class HelpViewer {
             }
         });
         top.add(sectionBox);
+        top.add(Box.createHorizontalStrut(12));
+        top.add(new JLabel("Find:"));
+        findField.setToolTipText("Text to find in the help pages");
+        findField.addActionListener(event -> findNext());
+        top.add(findField);
+        JButton findButton = new JButton("Find Next");
+        findButton.setToolTipText("Find the next occurrence (Enter or F3)");
+        findButton.addActionListener(event -> findNext());
+        top.add(findButton);
+        top.add(findStatus);
 
         content.setContentType("text/html");
         content.setEditable(false);
@@ -295,6 +319,11 @@ public final class HelpViewer {
 
         bind(root, KeyStroke.getKeyStroke("alt LEFT"), "previous", () -> showPage(currentPage - 1));
         bind(root, KeyStroke.getKeyStroke("alt RIGHT"), "next", () -> showPage(currentPage + 1));
+        bind(root, KeyStroke.getKeyStroke("control F"), "find", () -> {
+            findField.requestFocusInWindow();
+            findField.selectAll();
+        });
+        bind(root, KeyStroke.getKeyStroke("F3"), "findNext", this::findNext);
         bind(root, KeyStroke.getKeyStroke("ESCAPE"), "close", dialog::dispose);
     }
 
@@ -303,6 +332,8 @@ public final class HelpViewer {
             return;
         }
         currentPage = Math.max(0, Math.min(pages.size() - 1, index));
+        content.getHighlighter().removeAllHighlights();
+        findStatus.setText(" ");
         content.setText(pageDocument(pages.get(currentPage).html(), stylesheet));
         content.setCaretPosition(0);
         pageLabel.setText("Page " + (currentPage + 1) + " of " + pages.size());
@@ -312,8 +343,79 @@ public final class HelpViewer {
         syncingSectionBox = true;
         sectionBox.setSelectedIndex(currentPage);
         syncingSectionBox = false;
+    }
 
-        SwingUtilities.invokeLater(() -> content.setCaretPosition(0));
+    /**
+     * Finds the next occurrence of the text in the find field. The search starts
+     * at the end of the current selection, continues through the following
+     * sections, and finally wraps to the beginning of the starting section.
+     */
+    private void findNext() {
+        String needle = findField.getText().trim();
+        if (needle.isEmpty()) {
+            findStatus.setText("Enter text to find");
+            return;
+        }
+        boolean newSearch = !needle.equals(lastNeedle);
+        lastNeedle = needle;
+
+        int startPage = currentPage;
+        int startOffset = newSearch ? 0 : content.getSelectionEnd();
+        for (int step = 0; step < pages.size(); step++) {
+            int pageIndex = (startPage + step) % pages.size();
+            showPage(pageIndex);
+            String text = documentText();
+            int from = step == 0 ? Math.min(startOffset, text.length()) : 0;
+            int index = indexOfIgnoreCase(text, needle, from);
+            if (index >= 0) {
+                highlightMatch(index, needle.length());
+                return;
+            }
+        }
+
+        // Wrap around to the beginning of the section where the search started.
+        showPage(startPage);
+        int index = indexOfIgnoreCase(documentText(), needle, 0);
+        if (index >= 0) {
+            highlightMatch(index, needle.length());
+        } else {
+            findStatus.setText("No match");
+        }
+    }
+
+    private void highlightMatch(int index, int length) {
+        Highlighter highlighter = content.getHighlighter();
+        highlighter.removeAllHighlights();
+        try {
+            highlighter.addHighlight(index, index + length, MATCH_PAINTER);
+            content.setCaretPosition(index);
+            content.moveCaretPosition(index + length);
+            findStatus.setText(" ");
+        } catch (BadLocationException ex) {
+            findStatus.setText("No match");
+        }
+    }
+
+    private String documentText() {
+        try {
+            return content.getDocument().getText(0, content.getDocument().getLength());
+        } catch (BadLocationException ex) {
+            return "";
+        }
+    }
+
+    /**
+     * Finds text without regard to case.
+     *
+     * @param text text to search
+     * @param needle text to find
+     * @param from first index to inspect
+     * @return index of the match, or -1
+     */
+    static int indexOfIgnoreCase(String text, String needle, int from) {
+        String haystack = text.toLowerCase(Locale.ROOT);
+        String loweredNeedle = needle.toLowerCase(Locale.ROOT);
+        return haystack.indexOf(loweredNeedle, Math.max(0, from));
     }
 
     private String[] sectionTitles() {

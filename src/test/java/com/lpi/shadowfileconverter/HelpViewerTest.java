@@ -97,6 +97,15 @@ class HelpViewerTest {
     }
 
     @Test
+    void searchIgnoresCaseAndHonoursTheStartOffset() {
+        String text = "The Ray and the ray";
+
+        assertEquals(4, HelpViewer.indexOfIgnoreCase(text, "ray", 0));
+        assertEquals(16, HelpViewer.indexOfIgnoreCase(text, "RAY", 5));
+        assertEquals(-1, HelpViewer.indexOfIgnoreCase(text, "shadow", 0));
+    }
+
+    @Test
     void plainTextStripsTagsAndDecodesEntities() {
         assertEquals("A & B <value>", HelpViewer.plainText("<h2>A &amp; B &lt;value&gt;</h2>"));
     }
