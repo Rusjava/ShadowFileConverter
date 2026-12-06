@@ -24,6 +24,7 @@ import java.awt.GridLayout;
 import java.io.IOException;
 import java.io.EOFException;
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JLabel;
@@ -57,7 +58,7 @@ import org.graalvm.polyglot.PolyglotException;
 import org.graalvm.polyglot.io.IOAccess; // Import the updated IO access controls
 import org.graalvm.polyglot.HostAccess;
 import org.graalvm.polyglot.PolyglotAccess;
-import org.graalvm.polyglot.Value;
+import org.graalvm.polyglot.Source;
 
 /*
  * The program converts binary Shadow ray files to text files and
@@ -74,8 +75,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     private SwingWorker<Integer, Void> worker;
     private boolean working = false;
     JFormattedTextField maxRayNumberBox, beginColumn, endColumn;
-    CharSequence pyscript;
-    Value pyev = null;
+    String pyscript = "";
 
     /**
      * Creates new form ShadowFileConverterJForme
@@ -86,9 +86,6 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         this.maxRayNumberBox = getIntegerFormattedTextField(100000, 1, 10000000);
         this.beginColumn = getIntegerFormattedTextField(1, 1, ShadowFiles.MAX_NCOL);
         this.endColumn = getIntegerFormattedTextField(18, 1, ShadowFiles.MAX_NCOL);
-
-        // Defining a default script
-        pyscript = "";
 
         initComponents();
         ButtonGroup LFGroup = new ButtonGroup();
@@ -298,16 +295,9 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         jProgressBar.setValue(0);
         jProgressBar.setStringPainted(true);
         actionJButton.setText("Stop");
+        ScriptJMenuItem.setEnabled(false);
         ((TitledBorder) ProgressbarJPanel.getBorder()).setTitle("Conversion progress");
         ProgressbarJPanel.repaint();
-
-        // Configure the polyglot context to leverage the environment
-        Context context = Context.newBuilder("python")
-                .allowIO(IOAccess.ALL)
-                .allowHostAccess(HostAccess.ALL)
-                .allowPolyglotAccess(PolyglotAccess.ALL)
-                .allowHostClassLookup(s -> true)
-                .build();
 
         /*
          * Create a new instance of Swingworker
@@ -328,71 +318,80 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                     double[] truncray = new double[maxCol - minCol + 1];
                     rFile = shadowFileRead.getFile();
                     wFile = shadowFileWrite.getFile();
-                    for (int i = 0; i < nrays; i++) {
-                        // If canceled, return
-                        if (isCancelled()) {
-                            return processedRays;
+
+                    Context context = null;
+                    Source script = null;
+                    try {
+                        if (pyscript != null && !pyscript.isBlank()) {
+                            try {
+                                // Build the Python engine only when a script is configured
+                                context = Context.newBuilder("python")
+                                        .allowIO(IOAccess.ALL)
+                                        .allowHostAccess(HostAccess.ALL)
+                                        .allowPolyglotAccess(PolyglotAccess.ALL)
+                                        .allowHostClassLookup(s -> true)
+                                        .build();
+                                script = Source.newBuilder("python", pyscript, "shadow-script.py").build();
+                            } catch (Exception ex) {
+                                showError("Python error", "Could not start the Python engine:\n"
+                                        + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
+                                return processedRays;
+                            }
                         }
-                        shadowFileRead.read(ray);
 
-                        // Expose the Java object to Python
-                        context.getPolyglotBindings().putMember("currentray", ray);
+                        for (int i = 0; i < nrays; i++) {
+                            // If canceled, return
+                            if (isCancelled()) {
+                                return processedRays;
+                            }
+                            shadowFileRead.read(ray);
 
-                        //Applying the python script
-                        try {
-                            if (pyev == null) {
-                                pyev = context.eval("python", pyscript);
+                            /*
+                             * Apply the Python script. The current ray is exposed
+                             * to Python as the Java double[] 'ray'; in-place
+                             * modifications are visible to the converter.
+                             */
+                            if (script != null) {
+                                context.getBindings("python").putMember("ray", ray);
+                                try {
+                                    context.eval(script);
+                                } catch (PolyglotException ex) {
+                                    showScriptError(ex);
+                                    return processedRays;
+                                }
+                            }
+
+                            if (!direction) {
+                                for (int k = 0; k < maxCol - minCol + 1; k++) {
+                                    truncray[k] = ray[minCol - 1 + k];
+                                }
+                                shadowFileWrite.write(truncray);
                             } else {
-                                pyev.execute(pyscript);
+                                shadowFileWrite.write(ray);
                             }
-                        } catch (PolyglotException ex) {
-                            if (ex.isGuestException()) {
-                                JOptionPane.showMessageDialog(null, "Python error!", "Error",
-                                        JOptionPane.ERROR_MESSAGE);
-                                System.out.println(ex.getSourceLocation());
-                                System.out.println(ex.getMessage());
-                            } else if (ex.isHostException()) {
-                                JOptionPane.showMessageDialog(null, "Java in Python error!", "Error",
-                                        JOptionPane.ERROR_MESSAGE);
-                            } else {
-                                JOptionPane.showMessageDialog(null, "Java error!", "Error",
-                                        JOptionPane.ERROR_MESSAGE);
-                                System.out.println(ex.getSourceLocation());
-                            }
-                        } catch (Exception ex) {
-                            JOptionPane.showMessageDialog(null, "Runtime script error!", "Error",
-                                    JOptionPane.ERROR_MESSAGE);
+                            //Update progress bar
+                            setProgressBar((int) (100 * (i + 1) / nrays));
+                            processedRays++;
                         }
-
-                        if (!direction) {
-                            for (int k = 0; k < maxCol - minCol + 1; k++) {
-                                truncray[k] = ray[minCol - 1 + k];
-                            }
-                            shadowFileWrite.write(truncray);
-                        } else {
-                            shadowFileWrite.write(ray);
+                    } finally {
+                        if (context != null) {
+                            context.close();
                         }
-                        //Update progress bar
-                        setProgressBar((int) (100 * (i + 1) / nrays));
-                        processedRays++;
                     }
                     /*
                      * Processing various exception
                      */
                 } catch (EOFException e) {
-                    ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, "The end of file has been reached!", "Error",
-                            JOptionPane.ERROR_MESSAGE));
+                    showError("Error", "The end of file has been reached!");
                 } catch (IOException e) {
-                    ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, "I/O error during file conversion!", "Error",
-                            JOptionPane.ERROR_MESSAGE));
+                    showError("Error", "I/O error during file conversion!");
                 } catch (ShadowFiles.EndOfLineException e) {
-                    ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, "The number of columns is less than specified on line "
-                            + e.rayNumber + " !", "Error", JOptionPane.ERROR_MESSAGE));
+                    showError("Error", "The number of columns is less than specified on line "
+                            + e.rayNumber + " !");
                 } catch (ShadowFiles.FileIsCorruptedException e) {
-                    ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, "The file is corrupted! (line: "
-                            + e.rayNumber + ")", "Error", JOptionPane.ERROR_MESSAGE));
+                    showError("Error", "The file is corrupted! (line: " + e.rayNumber + ")");
                 } catch (ShadowFiles.FileNotOpenedException e) {
-
+                    // The user cancelled the file dialog.
                 }
                 return processedRays;
             }
@@ -410,7 +409,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 }
                 working = false;
                 actionJButton.setText("Start");
-                pyev = null; // Deleting the executor
+                ScriptJMenuItem.setEnabled(true);
                 //Reporting the number of rays processed or if it was interrupted
                 TitledBorder border = (TitledBorder) ProgressbarJPanel.getBorder();
                 if (nProcessedrays != null) {
@@ -427,6 +426,44 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         };
         worker.execute();
     }//GEN-LAST:event_actionJButtonActionPerformed
+
+    /**
+     * Shows an error dialog on the event dispatch thread.
+     *
+     * @param title dialog title
+     * @param message dialog message
+     */
+    private static void showError(String title, String message) {
+        try {
+            ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, message, title,
+                    JOptionPane.ERROR_MESSAGE));
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+        } catch (InvocationTargetException ex) {
+            Logger.getLogger(ShadowFileConverterJForme.class.getName()).log(Level.SEVERE, null, ex);
+        }
+    }
+
+    /**
+     * Reports a Python script failure with its source location when available.
+     *
+     * @param ex the polyglot exception thrown by the script
+     */
+    private static void showScriptError(PolyglotException ex) {
+        StringBuilder message = new StringBuilder();
+        if (ex.isGuestException()) {
+            message.append("Python error: ");
+        } else if (ex.isHostException()) {
+            message.append("Java exception raised from Python: ");
+        } else {
+            message.append("Python engine error: ");
+        }
+        message.append(ex.getMessage() == null ? ex.toString() : ex.getMessage());
+        if (ex.getSourceLocation() != null) {
+            message.append('\n').append(ex.getSourceLocation());
+        }
+        showError("Script error", message.toString());
+    }
 
     private void AboutjMenuItemActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_AboutjMenuItemActionPerformed
         // TODO add your handling code here:
@@ -471,13 +508,14 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     }//GEN-LAST:event_ParametersJMenuItemActionPerformed
 
     private void ScriptJMenuItemActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_ScriptJMenuItemActionPerformed
-        JTextArea scriptArea; // Scripting area for Python scipts
-
-        // Setting up the scrip[ting area and line wraps
-        scriptArea = new JTextArea("""
-                                   #Input a python code to be executed during conversion
-                                   import polyglot
-                                                   currentray = polyglot.import_value("ray")""", 20, 60);
+        // Setting up the scripting area and line wraps. The current ray is
+        // available to the script as the Java double[] named 'ray'.
+        String initialScript = (pyscript == null || pyscript.isBlank())
+                ? "# 'ray' is a Java double[] containing all columns of the current ray.\n"
+                + "# Modify it in place, for example:\n"
+                + "# ray[0] = ray[0] * 2.0\n"
+                : pyscript;
+        JTextArea scriptArea = new JTextArea(initialScript, 20, 60);
         scriptArea.setLineWrap(false);
         scriptArea.setWrapStyleWord(true);
 
