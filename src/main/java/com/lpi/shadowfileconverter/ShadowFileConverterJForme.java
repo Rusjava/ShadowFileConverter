@@ -309,73 +309,77 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 /*
                  * Open source and sink files and doing conversion
                  */
-                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !direction, ShadowFiles.MAX_NCOL, maxNrays, rFile); ShadowFiles shadowFileWrite = new ShadowFiles(true, direction, shadowFileRead.getNcol(), shadowFileRead.getNrays(), wFile)) {
+                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !direction, ShadowFiles.MAX_NCOL, maxNrays, rFile)) {
                     int nrays = shadowFileRead.getNrays();
                     int ncols = shadowFileRead.getNcol();
-                    double[] ray = new double[ncols];
-                    int minCol = (bCol > ncols) ? ncols : bCol;
-                    int maxCol = (eCol > ncols) ? ncols : eCol;
-                    double[] truncray = new double[maxCol - minCol + 1];
+                    int minCol = Math.max(1, Math.min(bCol, ncols));
+                    int maxCol = Math.max(minCol, Math.min(eCol, ncols));
+                    int outNcol = direction ? ncols : maxCol - minCol + 1;
                     rFile = shadowFileRead.getFile();
-                    wFile = shadowFileWrite.getFile();
 
-                    Context context = null;
-                    Source script = null;
-                    try {
-                        if (pyscript != null && !pyscript.isBlank()) {
-                            try {
-                                // Build the Python engine only when a script is configured
-                                context = Context.newBuilder("python")
-                                        .allowIO(IOAccess.ALL)
-                                        .allowHostAccess(HostAccess.ALL)
-                                        .allowPolyglotAccess(PolyglotAccess.ALL)
-                                        .allowHostClassLookup(s -> true)
-                                        .build();
-                                script = Source.newBuilder("python", pyscript, "shadow-script.py").build();
-                            } catch (Exception ex) {
-                                showError("Python error", "Could not start the Python engine:\n"
-                                        + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
-                                return processedRays;
-                            }
-                        }
+                    try (ShadowFiles shadowFileWrite = new ShadowFiles(true, direction, outNcol, nrays, wFile)) {
+                        wFile = shadowFileWrite.getFile();
+                        double[] ray = new double[ncols];
+                        double[] truncray = direction ? null : new double[outNcol];
 
-                        for (int i = 0; i < nrays; i++) {
-                            // If canceled, return
-                            if (isCancelled()) {
-                                return processedRays;
-                            }
-                            shadowFileRead.read(ray);
-
-                            /*
-                             * Apply the Python script. The current ray is exposed
-                             * to Python as the Java double[] 'ray'; in-place
-                             * modifications are visible to the converter.
-                             */
-                            if (script != null) {
-                                context.getBindings("python").putMember("ray", ray);
+                        Context context = null;
+                        Source script = null;
+                        try {
+                            if (pyscript != null && !pyscript.isBlank()) {
                                 try {
-                                    context.eval(script);
-                                } catch (PolyglotException ex) {
-                                    showScriptError(ex);
+                                    // Build the Python engine only when a script is configured
+                                    context = Context.newBuilder("python")
+                                            .allowIO(IOAccess.ALL)
+                                            .allowHostAccess(HostAccess.ALL)
+                                            .allowPolyglotAccess(PolyglotAccess.ALL)
+                                            .allowHostClassLookup(s -> true)
+                                            .build();
+                                    script = Source.newBuilder("python", pyscript, "shadow-script.py").build();
+                                } catch (Exception ex) {
+                                    showError("Python error", "Could not start the Python engine:\n"
+                                            + (ex.getMessage() == null ? ex.toString() : ex.getMessage()));
                                     return processedRays;
                                 }
                             }
 
-                            if (!direction) {
-                                for (int k = 0; k < maxCol - minCol + 1; k++) {
-                                    truncray[k] = ray[minCol - 1 + k];
+                            for (int i = 0; i < nrays; i++) {
+                                // If canceled, return
+                                if (isCancelled()) {
+                                    return processedRays;
                                 }
-                                shadowFileWrite.write(truncray);
-                            } else {
-                                shadowFileWrite.write(ray);
+                                shadowFileRead.read(ray);
+
+                                /*
+                                 * Apply the Python script. The current ray is exposed
+                                 * to Python as the Java double[] 'ray'; in-place
+                                 * modifications are visible to the converter.
+                                 */
+                                if (script != null) {
+                                    context.getBindings("python").putMember("ray", ray);
+                                    try {
+                                        context.eval(script);
+                                    } catch (PolyglotException ex) {
+                                        showScriptError(ex);
+                                        return processedRays;
+                                    }
+                                }
+
+                                if (direction) {
+                                    shadowFileWrite.write(ray);
+                                } else {
+                                    for (int k = 0; k < outNcol; k++) {
+                                        truncray[k] = ray[minCol - 1 + k];
+                                    }
+                                    shadowFileWrite.write(truncray);
+                                }
+                                //Update progress bar
+                                setProgressBar((int) (100 * (i + 1) / nrays));
+                                processedRays++;
                             }
-                            //Update progress bar
-                            setProgressBar((int) (100 * (i + 1) / nrays));
-                            processedRays++;
-                        }
-                    } finally {
-                        if (context != null) {
-                            context.close();
+                        } finally {
+                            if (context != null) {
+                                context.close();
+                            }
                         }
                     }
                     /*
