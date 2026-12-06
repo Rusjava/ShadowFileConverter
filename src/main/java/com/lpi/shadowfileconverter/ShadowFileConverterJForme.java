@@ -75,6 +75,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     private boolean working = false;
     JFormattedTextField maxRayNumberBox, beginColumn, endColumn;
     CharSequence pyscript;
+    Value pyev = null;
 
     /**
      * Creates new form ShadowFileConverterJForme
@@ -339,7 +340,11 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
 
                         //Applying the python script
                         try {
-                            context.eval("python", pyscript);
+                            if (pyev == null) {
+                                pyev = context.eval("python", pyscript);
+                            } else {
+                                pyev.execute(pyscript);
+                            }
                         } catch (PolyglotException ex) {
                             if (ex.isGuestException()) {
                                 JOptionPane.showMessageDialog(null, "Python error!", "Error",
@@ -405,6 +410,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 }
                 working = false;
                 actionJButton.setText("Start");
+                pyev = null; // Deleting the executor
                 //Reporting the number of rays processed or if it was interrupted
                 TitledBorder border = (TitledBorder) ProgressbarJPanel.getBorder();
                 if (nProcessedrays != null) {
@@ -468,7 +474,10 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         JTextArea scriptArea; // Scripting area for Python scipts
 
         // Setting up the scrip[ting area and line wraps
-        scriptArea = new JTextArea("#Input a python code to be executed during conversion", 20, 60);
+        scriptArea = new JTextArea("""
+                                   #Input a python code to be executed during conversion
+                                   import polyglot
+                                                   currentray = polyglot.import_value("ray")""", 20, 60);
         scriptArea.setLineWrap(false);
         scriptArea.setWrapStyleWord(true);
 
