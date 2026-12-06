@@ -21,19 +21,24 @@ import java.util.NoSuchElementException;
 import java.util.InputMismatchException;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.DataOutputStream;
 import java.io.DataInputStream;
-import java.io.PrintWriter;
-import java.io.BufferedReader;
-import java.io.FileWriter;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.EOFException;
 import java.io.Closeable;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Locale;
 import javax.swing.JFileChooser;
 import javax.swing.JOptionPane;
-import java.util.Formatter;
 import java.util.Scanner;
 import javax.swing.SwingUtilities;
 
@@ -52,6 +57,9 @@ public class ShadowFiles implements Closeable {
     protected final boolean write;
     protected final boolean binary;
     protected File file = null;
+    protected File targetFile = null;
+    protected File tempFile = null;
+    protected boolean committed = false;
     protected Object stream = null;
     protected int ncol;
     protected int nrays;
@@ -92,21 +100,39 @@ public class ShadowFiles implements Closeable {
         if (write) {
             if (binary) {
                 if (openWrite("Choose a binary file to save a ray set in")) {
-                    stream = new DataOutputStream(new FileOutputStream(file, false));
-                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
-                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol));
-                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(nrays));
-                    ((DataOutputStream) stream).writeInt(0);
-                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
+                    targetFile = file;
+                    tempFile = createTempFile(targetFile);
+                    try {
+                        stream = new DataOutputStream(
+                                new BufferedOutputStream(new FileOutputStream(tempFile, false)));
+                        ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
+                        ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol));
+                        ((DataOutputStream) stream).writeInt(Integer.reverseBytes(nrays));
+                        ((DataOutputStream) stream).writeInt(0);
+                        ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
+                    } catch (IOException | RuntimeException ex) {
+                        cleanupAfterFailedConstruction();
+                        throw ex;
+                    }
                 } else {
                     throw new FileNotOpenedException();
                 }
             } else {
                 if (openWrite("Choose a text file to save a ray set in")) {
-                    stream = new PrintWriter(new FileWriter(file, false));
-                    Formatter fm = new Formatter();
-                    fm.format("%d %d", ncol, nrays);
-                    ((PrintWriter) stream).println(fm);
+                    targetFile = file;
+                    tempFile = createTempFile(targetFile);
+                    try {
+                        stream = new BufferedWriter(
+                                Files.newBufferedWriter(tempFile.toPath(), StandardCharsets.UTF_8));
+                        BufferedWriter writer = (BufferedWriter) stream;
+                        writer.write(Integer.toString(ncol));
+                        writer.write(' ');
+                        writer.write(Integer.toString(nrays));
+                        writer.newLine();
+                    } catch (IOException | RuntimeException ex) {
+                        cleanupAfterFailedConstruction();
+                        throw ex;
+                    }
                 } else {
                     throw new FileNotOpenedException();
                 }
@@ -114,7 +140,7 @@ public class ShadowFiles implements Closeable {
         } else {
             if (binary) {
                 if (openRead("Choose a binary file with ray data")) {
-                    stream = new DataInputStream(new FileInputStream(file));
+                    stream = new DataInputStream(new BufferedInputStream(new FileInputStream(file)));
                     try {
                         if (readLittleEndianInt() != 12) {
                             throw new FileIsCorruptedException(0);
@@ -139,12 +165,12 @@ public class ShadowFiles implements Closeable {
                 }
             } else {
                 if (openRead("Choose a text file with ray data")) {
-                    stream = new BufferedReader(new FileReader(file));
+                    stream = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8);
                     String line = ((BufferedReader) stream).readLine();
                     if (line == null) {
                         throw new EOFException();
                     }
-                    Scanner header = new Scanner(line);
+                    Scanner header = new Scanner(line).useLocale(Locale.ROOT);
                     try {
                         int headerNcol = header.nextInt();
                         int headerNrays = header.nextInt();
@@ -235,26 +261,133 @@ public class ShadowFiles implements Closeable {
     }
 
     /**
-     * Closes I/O stream
+     * Marks the generated file as complete. If this method is not called before
+     * {@link #close()}, the temporary output file is removed instead of being
+     * moved into place.
+     */
+    public synchronized void commit() {
+        this.committed = true;
+    }
+
+    /**
+     * Discards the generated file. The temporary output is removed by
+     * {@link #close()}.
+     */
+    public synchronized void abort() {
+        this.committed = false;
+    }
+
+    /**
+     * Closes the I/O stream and either moves the temporary output into place or
+     * deletes it.
      *
-     * @throws IOException
+     * @throws IOException when closing or moving the output fails
      */
     @Override
     public void close() throws IOException {
-        if (stream != null) {
-            if (write) {
-                if (binary) {
-                    ((DataOutputStream) stream).close();
+        IOException failure = null;
+        Object current = stream;
+        stream = null;
+        if (current != null) {
+            try {
+                if (write) {
+                    if (binary) {
+                        ((DataOutputStream) current).close();
+                    } else {
+                        ((BufferedWriter) current).close();
+                    }
                 } else {
-                    ((PrintWriter) stream).close();
+                    if (binary) {
+                        ((DataInputStream) current).close();
+                    } else {
+                        ((BufferedReader) current).close();
+                    }
+                }
+            } catch (IOException ex) {
+                failure = ex;
+            }
+        }
+        if (write && tempFile != null) {
+            if (failure == null && committed) {
+                try {
+                    moveTempIntoPlace();
+                } catch (IOException ex) {
+                    failure = ex;
                 }
             } else {
-                if (binary) {
-                    ((DataInputStream) stream).close();
-                } else {
-                    ((BufferedReader) stream).close();
+                try {
+                    Files.deleteIfExists(tempFile.toPath());
+                } catch (IOException ex) {
+                    if (failure == null) {
+                        failure = ex;
+                    }
                 }
             }
+            tempFile = null;
+        }
+        if (failure != null) {
+            throw failure;
+        }
+    }
+
+    /**
+     * Creates a temporary file next to the requested destination so it can be
+     * moved into place atomically after a successful conversion.
+     *
+     * @param target destination file
+     * @return temporary file
+     * @throws IOException when the file cannot be created
+     */
+    private static File createTempFile(File target) throws IOException {
+        File absolute = target.getAbsoluteFile();
+        File parent = absolute.getParentFile();
+        if (parent == null) {
+            parent = new File(".");
+        }
+        return File.createTempFile("sfc-" + absolute.getName() + "-", ".tmp", parent);
+    }
+
+    /**
+     * Releases resources if the constructor fails after the temporary output
+     * file has been created.
+     */
+    private void cleanupAfterFailedConstruction() {
+        Object current = stream;
+        stream = null;
+        if (current != null) {
+            try {
+                if (binary) {
+                    ((DataOutputStream) current).close();
+                } else {
+                    ((BufferedWriter) current).close();
+                }
+            } catch (IOException ignored) {
+                // Nothing useful can be done while cleaning up.
+            }
+        }
+        if (tempFile != null) {
+            try {
+                Files.deleteIfExists(tempFile.toPath());
+            } catch (IOException ignored) {
+                // Nothing useful can be done while cleaning up.
+            }
+            tempFile = null;
+        }
+    }
+
+    /**
+     * Moves the completed temporary file to its destination.
+     *
+     * @throws IOException when the move fails
+     */
+    private void moveTempIntoPlace() throws IOException {
+        Path source = tempFile.toPath();
+        Path target = targetFile.toPath();
+        try {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -266,7 +399,10 @@ public class ShadowFiles implements Closeable {
      * @throws java.io.IOException
      */
     public synchronized void write(double[] rayData) throws IOException {
-        int nwrite = Math.min(rayData.length, ncol);
+        if (rayData == null || rayData.length < ncol) {
+            throw new IllegalArgumentException("A ray must contain at least " + ncol + " values");
+        }
+        int nwrite = ncol;
         rayCounter++;
         if (binary) {
             ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol * 8));
@@ -276,11 +412,20 @@ public class ShadowFiles implements Closeable {
             }
             ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol * 8));
         } else {
-            Formatter fm = new Formatter();
+            /*
+             * Double.toString() is locale-independent and produces the shortest
+             * representation that parses back to the same double exactly.
+             */
+            StringBuilder line = new StringBuilder();
             for (int i = 0; i < nwrite; i++) {
-                fm.format("%.10f ", rayData[i]);
+                if (i > 0) {
+                    line.append(' ');
+                }
+                line.append(Double.toString(rayData[i]));
             }
-            ((PrintWriter) stream).println(fm);
+            BufferedWriter writer = (BufferedWriter) stream;
+            writer.write(line.toString());
+            writer.newLine();
         }
     }
 
@@ -297,7 +442,10 @@ public class ShadowFiles implements Closeable {
      * when the record can not be interpreted
      */
     public synchronized void read(double[] rayData) throws EOFException, IOException, EndOfLineException, FileIsCorruptedException {
-        int nread = Math.min(rayData.length, ncol);
+        if (rayData == null || rayData.length < ncol) {
+            throw new IllegalArgumentException("A ray buffer must hold at least " + ncol + " values");
+        }
+        int nread = ncol;
         rayCounter++;
         if (binary) {
             /*
@@ -327,12 +475,11 @@ public class ShadowFiles implements Closeable {
             /*
              * Reading text file using Scanner class
              */
-            Scanner lineScanner;
             String line = ((BufferedReader) stream).readLine();
             if (line == null) {
                 throw new EOFException();
             }
-            lineScanner = new Scanner(line);
+            Scanner lineScanner = new Scanner(line).useLocale(Locale.ROOT);
             for (int i = 0; i < nread; i++) {
                 try {
                     rayData[i] = lineScanner.nextDouble();

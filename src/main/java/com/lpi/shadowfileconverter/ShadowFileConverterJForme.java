@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.io.EOFException;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JLabel;
@@ -288,14 +289,23 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
         // TODO add your handling code here:
         if (working) {
             //Cancel Swingworker
-            worker.cancel(true);
+            if (worker != null) {
+                worker.cancel(true);
+            }
             return;
         }
+        // Snapshot the UI settings so they cannot change during the conversion
+        final boolean conversionDirection = direction;
+        final int firstColumn = bCol;
+        final int lastColumn = eCol;
+        final int maxRays = maxNrays;
+
         working = true;
         jProgressBar.setValue(0);
         jProgressBar.setStringPainted(true);
         actionJButton.setText("Stop");
-        ScriptJMenuItem.setEnabled(false);
+        ActionSelectionjComboBox.setEnabled(false);
+        OptionsjMenu.setEnabled(false);
         ((TitledBorder) ProgressbarJPanel.getBorder()).setTitle("Conversion progress");
         ProgressbarJPanel.repaint();
 
@@ -309,18 +319,22 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 /*
                  * Open source and sink files and doing conversion
                  */
-                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !direction, ShadowFiles.MAX_NCOL, maxNrays, rFile)) {
+                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !conversionDirection, ShadowFiles.MAX_NCOL, maxRays, rFile)) {
                     int nrays = shadowFileRead.getNrays();
                     int ncols = shadowFileRead.getNcol();
-                    int minCol = Math.max(1, Math.min(bCol, ncols));
-                    int maxCol = Math.max(minCol, Math.min(eCol, ncols));
-                    int outNcol = direction ? ncols : maxCol - minCol + 1;
+                    int minCol = Math.max(1, Math.min(firstColumn, ncols));
+                    int maxCol = Math.max(minCol, Math.min(lastColumn, ncols));
+                    int outNcol = conversionDirection ? ncols : maxCol - minCol + 1;
                     rFile = shadowFileRead.getFile();
 
-                    try (ShadowFiles shadowFileWrite = new ShadowFiles(true, direction, outNcol, nrays, wFile)) {
+                    try (ShadowFiles shadowFileWrite = new ShadowFiles(true, conversionDirection, outNcol, nrays, wFile)) {
                         wFile = shadowFileWrite.getFile();
+                        if (isSameFile(shadowFileRead.getFile(), shadowFileWrite.getFile())) {
+                            showError("Error", "The source and destination files must be different.");
+                            return processedRays;
+                        }
                         double[] ray = new double[ncols];
-                        double[] truncray = direction ? null : new double[outNcol];
+                        double[] truncray = conversionDirection ? null : new double[outNcol];
 
                         Context context = null;
                         Source script = null;
@@ -342,6 +356,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                                 }
                             }
 
+                            int lastProgress = -1;
                             for (int i = 0; i < nrays; i++) {
                                 // If canceled, return
                                 if (isCancelled()) {
@@ -364,7 +379,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                                     }
                                 }
 
-                                if (direction) {
+                                if (conversionDirection) {
                                     shadowFileWrite.write(ray);
                                 } else {
                                     for (int k = 0; k < outNcol; k++) {
@@ -372,10 +387,15 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                                     }
                                     shadowFileWrite.write(truncray);
                                 }
-                                //Update progress bar
-                                setProgressBar((int) (100 * (i + 1) / nrays));
+                                int progress = (int) (100L * (i + 1) / nrays);
+                                if (progress != lastProgress) {
+                                    setProgressBar(progress);
+                                    lastProgress = progress;
+                                }
                                 processedRays++;
                             }
+                            // The output is complete, so move the temporary file into place
+                            shadowFileWrite.commit();
                         } finally {
                             if (context != null) {
                                 context.close();
@@ -388,7 +408,8 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 } catch (EOFException e) {
                     showError("Error", "The end of file has been reached!");
                 } catch (IOException e) {
-                    showError("Error", "I/O error during file conversion!");
+                    showError("Error", "I/O error during file conversion:\n"
+                            + (e.getMessage() == null ? e.toString() : e.getMessage()));
                 } catch (ShadowFiles.EndOfLineException e) {
                     showError("Error", "The number of columns is less than specified on line "
                             + e.rayNumber + " !");
@@ -396,6 +417,8 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                     showError("Error", "The file is corrupted! (line: " + e.rayNumber + ")");
                 } catch (ShadowFiles.FileNotOpenedException e) {
                     // The user cancelled the file dialog.
+                } catch (IllegalArgumentException e) {
+                    showError("Error", e.getMessage());
                 }
                 return processedRays;
             }
@@ -409,10 +432,14 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 } catch (InterruptedException | CancellationException ex) {
 
                 } catch (ExecutionException ex) {
-
+                    Throwable cause = ex.getCause();
+                    showError("Conversion error", cause == null ? ex.toString()
+                            : (cause.getMessage() == null ? cause.toString() : cause.getMessage()));
                 }
                 working = false;
                 actionJButton.setText("Start");
+                ActionSelectionjComboBox.setEnabled(true);
+                OptionsjMenu.setEnabled(true);
                 ScriptJMenuItem.setEnabled(true);
                 //Reporting the number of rays processed or if it was interrupted
                 TitledBorder border = (TitledBorder) ProgressbarJPanel.getBorder();
@@ -428,7 +455,15 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 javax.swing.SwingUtilities.invokeLater(() -> jProgressBar.setValue(status));
             }
         };
-        worker.execute();
+        try {
+            worker.execute();
+        } catch (RuntimeException ex) {
+            working = false;
+            actionJButton.setText("Start");
+            ActionSelectionjComboBox.setEnabled(true);
+            OptionsjMenu.setEnabled(true);
+            showError("Error", "Could not start the conversion:\n" + ex.getMessage());
+        }
     }//GEN-LAST:event_actionJButtonActionPerformed
 
     /**
@@ -467,6 +502,25 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
             message.append('\n').append(ex.getSourceLocation());
         }
         showError("Script error", message.toString());
+    }
+
+    /**
+     * Checks whether two paths refer to the same file, with a fallback for a
+     * destination that does not exist yet.
+     *
+     * @param first first path
+     * @param second second path
+     * @return true when both paths designate the same file
+     * @throws IOException when the paths cannot be resolved
+     */
+    private static boolean isSameFile(File first, File second) throws IOException {
+        if (first == null || second == null) {
+            return false;
+        }
+        if (first.exists() && second.exists()) {
+            return Files.isSameFile(first.toPath(), second.toPath());
+        }
+        return first.getCanonicalFile().equals(second.getCanonicalFile());
     }
 
     private void AboutjMenuItemActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_AboutjMenuItemActionPerformed
