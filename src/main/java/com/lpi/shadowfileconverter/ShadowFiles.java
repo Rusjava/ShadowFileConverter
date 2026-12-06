@@ -54,7 +54,6 @@ public class ShadowFiles implements Closeable {
     protected File file = null;
     protected Object stream = null;
     protected int ncol;
-    protected byte rLength;
     protected int nrays;
     protected int rayCounter;
 
@@ -78,10 +77,15 @@ public class ShadowFiles implements Closeable {
      */
     public ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile) throws IOException,
             EndOfLineException, FileIsCorruptedException, FileNotOpenedException, InterruptedException, InvocationTargetException {
+        if (ncol < 1 || ncol > MAX_NCOL) {
+            throw new IllegalArgumentException("ncol must be between 1 and " + MAX_NCOL);
+        }
+        if (nrays < 0) {
+            throw new IllegalArgumentException("nrays must not be negative");
+        }
         this.write = write;
         this.binary = binary;
         this.ncol = ncol;
-        this.rLength = (byte) (ncol * 8 - 256);
         this.nrays = nrays;
         this.rayCounter = 0;
         this.file = pFile;
@@ -89,11 +93,11 @@ public class ShadowFiles implements Closeable {
             if (binary) {
                 if (openWrite("Choose a binary file to save a ray set in")) {
                     stream = new DataOutputStream(new FileOutputStream(file, false));
-                    ((DataOutputStream) stream).write(new byte[]{12, 0, 0, 0});
+                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
                     ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol));
                     ((DataOutputStream) stream).writeInt(Integer.reverseBytes(nrays));
                     ((DataOutputStream) stream).writeInt(0);
-                    ((DataOutputStream) stream).write(new byte[]{12, 0, 0, 0});
+                    ((DataOutputStream) stream).writeInt(Integer.reverseBytes(12));
                 } else {
                     throw new FileNotOpenedException();
                 }
@@ -109,18 +113,25 @@ public class ShadowFiles implements Closeable {
             }
         } else {
             if (binary) {
-                byte[] tmp = new byte[4];
                 if (openRead("Choose a binary file with ray data")) {
                     stream = new DataInputStream(new FileInputStream(file));
-                    if (((DataInputStream) stream).read(tmp, 0, 4) < 4 || tmp[0] != 12) {
-                        throw new FileIsCorruptedException(0);
-                    }
-                    this.ncol = Math.min(Integer.reverseBytes(((DataInputStream) stream).readInt()), ncol);
-                    this.nrays = Math.min(Integer.reverseBytes(((DataInputStream) stream).readInt()), nrays);
-                    if (((DataInputStream) stream).read(tmp, 0, 4) < 4 || tmp[0] != 0) {
-                        throw new FileIsCorruptedException(0);
-                    }
-                    if (((DataInputStream) stream).read(tmp, 0, 4) < 4 || tmp[0] != 12) {
+                    try {
+                        if (readLittleEndianInt() != 12) {
+                            throw new FileIsCorruptedException(0);
+                        }
+                        int headerNcol = readLittleEndianInt();
+                        int headerNrays = readLittleEndianInt();
+                        int headerFlags = readLittleEndianInt();
+                        if (readLittleEndianInt() != 12) {
+                            throw new FileIsCorruptedException(0);
+                        }
+                        if ((headerFlags & 0xFF) != 0) {
+                            throw new FileIsCorruptedException(0);
+                        }
+                        validateHeader(headerNcol, headerNrays, ncol);
+                        this.ncol = headerNcol;
+                        this.nrays = Math.min(headerNrays, nrays);
+                    } catch (EOFException e) {
                         throw new FileIsCorruptedException(0);
                     }
                 } else {
@@ -128,26 +139,80 @@ public class ShadowFiles implements Closeable {
                 }
             } else {
                 if (openRead("Choose a text file with ray data")) {
-                    Scanner header;
                     stream = new BufferedReader(new FileReader(file));
                     String line = ((BufferedReader) stream).readLine();
                     if (line == null) {
                         throw new EOFException();
                     }
-                    header = new Scanner(line);
+                    Scanner header = new Scanner(line);
                     try {
-                        this.ncol = Math.min(header.nextInt(), ncol);
-                        this.nrays = Math.min(header.nextInt(), nrays);
+                        int headerNcol = header.nextInt();
+                        int headerNrays = header.nextInt();
+                        validateHeader(headerNcol, headerNrays, ncol);
+                        this.ncol = headerNcol;
+                        this.nrays = Math.min(headerNrays, nrays);
                     } catch (InputMismatchException e) {
-                        throw new FileIsCorruptedException(rayCounter);
+                        throw new FileIsCorruptedException(0);
                     } catch (NoSuchElementException e) {
-                        throw new EndOfLineException(rayCounter);
+                        throw new EndOfLineException(0);
                     }
                 } else {
                     throw new FileNotOpenedException();
                 }
             }
         }
+    }
+
+    /**
+     * Validates the column and ray counts read from a file header.
+     *
+     * @param headerNcol number of columns declared by the file
+     * @param headerNrays number of rays declared by the file
+     * @param maxNcol largest number of columns accepted by the caller
+     * @throws FileIsCorruptedException when a count is impossible
+     */
+    private static void validateHeader(int headerNcol, int headerNrays, int maxNcol)
+            throws FileIsCorruptedException {
+        if (headerNcol < 1 || headerNcol > maxNcol || headerNrays < 0) {
+            throw new FileIsCorruptedException(0);
+        }
+    }
+
+    /**
+     * Reads a little-endian integer from the current binary stream.
+     *
+     * @return the integer
+     * @throws IOException on I/O failure
+     */
+    private int readLittleEndianInt() throws IOException {
+        return Integer.reverseBytes(((DataInputStream) stream).readInt());
+    }
+
+    /**
+     * Reads and validates a Fortran77 record marker for one ray record.
+     *
+     * @return the marker, or -1 when the end of file is reached exactly at a
+     * record boundary
+     * @throws IOException on I/O failure
+     * @throws FileIsCorruptedException when the marker is truncated or wrong
+     */
+    private int readRecordMarker() throws IOException, FileIsCorruptedException {
+        byte[] tmp = new byte[4];
+        int count = ((DataInputStream) stream).read(tmp, 0, 4);
+        if (count == 0) {
+            return -1;
+        }
+        if (count < 4) {
+            throw new FileIsCorruptedException(rayCounter);
+        }
+        int marker = (tmp[0] & 0xFF)
+                | ((tmp[1] & 0xFF) << 8)
+                | ((tmp[2] & 0xFF) << 16)
+                | ((tmp[3] & 0xFF) << 24);
+        if (marker != ncol * 8) {
+            throw new FileIsCorruptedException(rayCounter);
+        }
+        return marker;
     }
 
     /**
@@ -204,12 +269,12 @@ public class ShadowFiles implements Closeable {
         int nwrite = Math.min(rayData.length, ncol);
         rayCounter++;
         if (binary) {
-            ((DataOutputStream) stream).write(new byte[]{rLength, 0, 0, 0});
+            ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol * 8));
             for (int i = 0; i < nwrite; i++) {
                 ((DataOutputStream) stream).
                         writeLong(Long.reverseBytes(Double.doubleToLongBits(rayData[i])));
             }
-            ((DataOutputStream) stream).write(new byte[]{rLength, 0, 0, 0});
+            ((DataOutputStream) stream).writeInt(Integer.reverseBytes(ncol * 8));
         } else {
             Formatter fm = new Formatter();
             for (int i = 0; i < nwrite; i++) {
@@ -235,20 +300,15 @@ public class ShadowFiles implements Closeable {
         int nread = Math.min(rayData.length, ncol);
         rayCounter++;
         if (binary) {
-            byte[] tmp = new byte[4];
-            int bNumber;
-            /* 
-             * Reading record length of Fortran77 binary format and checking if it is 144
+            /*
+             * Read the leading Fortran77 record marker. A clean end of file is
+             * reported as EOFException; a partial or wrong marker is corruption.
              */
-            bNumber = ((DataInputStream) stream).read(tmp, 0, 4);
-            if (bNumber == 0) {
+            if (readRecordMarker() < 0) {
                 throw new EOFException();
             }
-            if (bNumber < 4 || tmp[0] != rLength) {
-                throw new FileIsCorruptedException(rayCounter);
-            }
-            /* 
-             * Reading columns and throwing an exception if the tend of file is reached
+            /*
+             * Reading columns and throwing an exception if the end of file is reached
              */
             try {
                 for (int i = 0; i < nread; i++) {
@@ -257,11 +317,10 @@ public class ShadowFiles implements Closeable {
             } catch (EOFException ex) {
                 throw new EndOfLineException(rayCounter);
             }
-            /* 
-             * Reading record length of Fortran77 binary format and checking if it is 144
+            /*
+             * Read and validate the trailing record marker.
              */
-            bNumber = ((DataInputStream) stream).read(tmp, 0, 4);
-            if (bNumber < 4 || tmp[0] != rLength) {
+            if (readRecordMarker() < 0) {
                 throw new FileIsCorruptedException(rayCounter);
             }
         } else {
@@ -312,7 +371,7 @@ public class ShadowFiles implements Closeable {
             if (file.exists()) {
                 safeInvokeAndWait(() -> ans[0] = JOptionPane.showConfirmDialog(null, "The file already exists. Overwrite?", "Warning",
                         JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE));
-                if (ans[0] == JOptionPane.NO_OPTION) {
+                if (ans[0] != JOptionPane.YES_OPTION) {
                     file = null;
                     return false;
                 }
