@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.util.Optional;
 
 import javafx.application.Application;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.concurrent.Task;
 import javafx.geometry.Insets;
@@ -74,6 +75,7 @@ public final class ShadowFileConverterApp extends Application {
             + "# ray[0] = ray[0] * 2.0\n";
 
     private Stage stage;
+    private Parent root;
     private JavaFxFileInteraction files;
     private ComboBox<String> directionBox;
     private Button startButton;
@@ -86,6 +88,8 @@ public final class ShadowFileConverterApp extends Application {
     private int firstColumn = 1;
     private int lastColumn = ShadowFiles.MAX_NCOL;
     private String script = "";
+    private File lastSource;
+    private File lastDestination;
     private Task<Integer> worker;
     private boolean working;
 
@@ -95,7 +99,8 @@ public final class ShadowFileConverterApp extends Application {
         this.files = new JavaFxFileInteraction(primaryStage);
 
         primaryStage.setTitle(TITLE);
-        primaryStage.setScene(new Scene(buildRoot(), 540, 210));
+        this.root = buildRoot();
+        primaryStage.setScene(new Scene(root, 540, 210));
         primaryStage.setResizable(false);
         primaryStage.setOnCloseRequest(event -> {
             Task<Integer> current = worker;
@@ -186,20 +191,22 @@ public final class ShadowFileConverterApp extends Application {
         boolean toBinary = directionBox.getSelectionModel().getSelectedIndex() == 1;
         File source = files.chooseFile(false, toBinary
                 ? "Choose a text file with ray data"
-                : "Choose a binary file with ray data", null);
+                : "Choose a binary file with ray data", lastSource);
         if (source == null) {
             return;
         }
 
         File destination = files.chooseFile(true, toBinary
                 ? "Choose a binary file to save a ray set in"
-                : "Choose a text file to save a ray set in", null);
+                : "Choose a text file to save a ray set in", lastDestination);
         if (destination == null) {
             return;
         }
         if (destination.exists() && !files.confirmOverwrite(destination)) {
             return;
         }
+        lastSource = source;
+        lastDestination = destination;
 
         ConversionTask task = new ConversionTask(toBinary, firstColumn, lastColumn,
                 maxNrays, source, destination, script);
@@ -350,10 +357,23 @@ public final class ShadowFileConverterApp extends Application {
     }
 
     /**
-     * Opens the bundled help in its Swing viewer.
+     * Opens the bundled help in its Swing viewer. The main window is disabled
+     * until the help window closes so that the help behaves like a modal dialog
+     * even though it is a separate Swing window.
      */
     private void showHelp() {
-        SwingUtilities.invokeLater(() -> HelpViewer.showHelp(null));
+        root.setDisable(true);
+        SwingUtilities.invokeLater(() -> {
+            try {
+                HelpViewer.showHelp(null);
+            } finally {
+                try {
+                    Platform.runLater(() -> root.setDisable(false));
+                } catch (IllegalStateException ex) {
+                    // The JavaFX toolkit has already stopped.
+                }
+            }
+        });
     }
 
     /**
