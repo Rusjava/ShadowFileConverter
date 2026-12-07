@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.lpi</groupId>
     <artifactId>ShadowFileConverter</artifactId>
-    <version>3.0.0</version>
+    <version>4.0.0</version>
     <packaging>jar</packaging>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -14,7 +14,7 @@
             interpreter.
         -->
         <maven.compiler.release>26</maven.compiler.release>
-        <exec.mainClass>com.lpi.shadowfileconverter.ShadowFileConverterJForme</exec.mainClass>
+        <exec.mainClass>com.lpi.shadowfileconverter.Launcher</exec.mainClass>
         <javafx.version>26.0.2</javafx.version>
         <junit.version>5.11.4</junit.version>
     </properties>
@@ -29,7 +29,7 @@
                         <manifest>
                             <addClasspath>true</addClasspath>
                             <classpathPrefix>lib/</classpathPrefix>
-                            <mainClass>com.lpi.shadowfileconverter.ShadowFileConverterJForme</mainClass>
+                            <mainClass>com.lpi.shadowfileconverter.Launcher</mainClass>
                         </manifest>
                     </archive>
                 </configuration>
