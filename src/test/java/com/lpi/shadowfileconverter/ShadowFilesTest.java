@@ -52,7 +52,7 @@ class ShadowFilesTest {
         write(file, false, 3, RAYS, true);
 
         try (ShadowFiles reader = new ShadowFiles(false, false,
-                ShadowFiles.MAX_NCOL, 100, file, false)) {
+                ShadowFiles.MAX_NCOL, 100, file)) {
             assertEquals(3, reader.getNcol());
             assertEquals(RAYS.length, reader.getNrays());
 
@@ -75,7 +75,7 @@ class ShadowFilesTest {
         write(file, true, 5, rays, true);
 
         try (ShadowFiles reader = new ShadowFiles(false, true,
-                ShadowFiles.MAX_NCOL, 100, file, false)) {
+                ShadowFiles.MAX_NCOL, 100, file)) {
             assertEquals(5, reader.getNcol());
             assertEquals(rays.length, reader.getNrays());
 
@@ -105,7 +105,7 @@ class ShadowFilesTest {
         Files.writeString(file.toPath(), "19 1\n", StandardCharsets.UTF_8);
 
         assertThrows(ShadowFiles.FileIsCorruptedException.class,
-                () -> new ShadowFiles(false, false, ShadowFiles.MAX_NCOL, 100, file, false));
+                () -> new ShadowFiles(false, false, ShadowFiles.MAX_NCOL, 100, file));
     }
 
     @Test
@@ -114,25 +114,66 @@ class ShadowFilesTest {
         Files.writeString(file.toPath(), "not a header\n1.0 2.0\n", StandardCharsets.UTF_8);
 
         assertThrows(ShadowFiles.FileIsCorruptedException.class,
-                () -> new ShadowFiles(false, false, ShadowFiles.MAX_NCOL, 100, file, false));
+                () -> new ShadowFiles(false, false, ShadowFiles.MAX_NCOL, 100, file));
     }
 
     @Test
     void invalidColumnCountIsRejected() {
         File file = directory.resolve("never.txt").toFile();
         assertThrows(IllegalArgumentException.class,
-                () -> new ShadowFiles(true, false, 0, 1, file, false));
+                () -> new ShadowFiles(true, false, 0, 1, file));
         assertThrows(IllegalArgumentException.class,
-                () -> new ShadowFiles(true, false, ShadowFiles.MAX_NCOL + 1, 1, file, false));
+                () -> new ShadowFiles(true, false, ShadowFiles.MAX_NCOL + 1, 1, file));
     }
 
     @Test
     void shortRayIsRejected() throws Exception {
         File file = directory.resolve("short.txt").toFile();
-        try (ShadowFiles writer = new ShadowFiles(true, false, 3, 1, file, false)) {
+        try (ShadowFiles writer = new ShadowFiles(true, false, 3, 1, file)) {
             assertThrows(IllegalArgumentException.class,
                     () -> writer.write(new double[]{1.0, 2.0}));
         }
+    }
+
+    @Test
+    void interactiveConstructorUsesTheSuppliedInteraction() throws Exception {
+        File destination = directory.resolve("interactive.txt").toFile();
+        FileInteraction interaction = new FileInteraction() {
+            @Override
+            public File chooseFile(boolean save, String title, File initial) {
+                return destination;
+            }
+
+            @Override
+            public boolean confirmOverwrite(File file) {
+                return true;
+            }
+        };
+
+        try (ShadowFiles writer = new ShadowFiles(true, false, 2, 1, null, interaction)) {
+            writer.write(new double[]{1.0, 2.0});
+            writer.commit();
+        }
+
+        assertEquals("2 1", Files.readAllLines(destination.toPath()).get(0));
+    }
+
+    @Test
+    void cancellingTheFileDialogCancelsOpening() {
+        FileInteraction interaction = new FileInteraction() {
+            @Override
+            public File chooseFile(boolean save, String title, File initial) {
+                return null;
+            }
+
+            @Override
+            public boolean confirmOverwrite(File file) {
+                return false;
+            }
+        };
+
+        assertThrows(ShadowFiles.FileNotOpenedException.class,
+                () -> new ShadowFiles(true, false, 2, 1, null, interaction));
     }
 
     /**
@@ -147,7 +188,7 @@ class ShadowFilesTest {
      */
     private static void write(File file, boolean binary, int ncol, double[][] rays, boolean commit)
             throws Exception {
-        try (ShadowFiles writer = new ShadowFiles(true, binary, ncol, rays.length, file, false)) {
+        try (ShadowFiles writer = new ShadowFiles(true, binary, ncol, rays.length, file)) {
             for (double[] ray : rays) {
                 writer.write(ray);
             }

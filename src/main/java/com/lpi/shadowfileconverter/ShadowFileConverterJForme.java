@@ -21,7 +21,6 @@ import java.awt.GridLayout;
 import java.io.IOException;
 import java.io.EOFException;
 import java.io.File;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
 import java.text.NumberFormat;
 import java.text.ParseException;
@@ -67,6 +66,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
     private boolean direction;
     private int maxNrays, bCol = 1, eCol = ShadowFiles.MAX_NCOL;
     private File rFile = null, wFile = null;
+    private final FileInteraction fileDialogs = new SwingFileInteraction();
     private SwingWorker<Integer, Void> worker;
     private boolean working = false;
     JFormattedTextField maxRayNumberBox, beginColumn, endColumn;
@@ -360,7 +360,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                 /*
                  * Open source and sink files and doing conversion
                  */
-                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !conversionDirection, ShadowFiles.MAX_NCOL, maxRays, rFile)) {
+                try (ShadowFiles shadowFileRead = new ShadowFiles(false, !conversionDirection, ShadowFiles.MAX_NCOL, maxRays, rFile, fileDialogs)) {
                     int nrays = shadowFileRead.getNrays();
                     int ncols = shadowFileRead.getNcol();
                     int minCol = Math.max(1, Math.min(firstColumn, ncols));
@@ -368,7 +368,7 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
                     int outNcol = conversionDirection ? ncols : maxCol - minCol + 1;
                     rFile = shadowFileRead.getFile();
 
-                    try (ShadowFiles shadowFileWrite = new ShadowFiles(true, conversionDirection, outNcol, nrays, wFile)) {
+                    try (ShadowFiles shadowFileWrite = new ShadowFiles(true, conversionDirection, outNcol, nrays, wFile, fileDialogs)) {
                         wFile = shadowFileWrite.getFile();
                         if (isSameFile(shadowFileRead.getFile(), shadowFileWrite.getFile())) {
                             showError("Error", "The source and destination files must be different.");
@@ -514,14 +514,8 @@ public class ShadowFileConverterJForme extends javax.swing.JFrame {
      * @param message dialog message
      */
     private static void showError(String title, String message) {
-        try {
-            ShadowFiles.safeInvokeAndWait(() -> JOptionPane.showMessageDialog(null, message, title,
-                    JOptionPane.ERROR_MESSAGE));
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-        } catch (InvocationTargetException ex) {
-            Logger.getLogger(ShadowFileConverterJForme.class.getName()).log(Level.SEVERE, null, ex);
-        }
+        SwingFileInteraction.invokeAndWait(() -> JOptionPane.showMessageDialog(null, message, title,
+                JOptionPane.ERROR_MESSAGE));
     }
 
     /**

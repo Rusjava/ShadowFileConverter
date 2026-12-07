@@ -30,17 +30,13 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.EOFException;
 import java.io.Closeable;
-import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Locale;
-import javax.swing.JFileChooser;
-import javax.swing.JOptionPane;
 import java.util.Scanner;
-import javax.swing.SwingUtilities;
 
 /*
  * General class for reading/writing Shadow files
@@ -56,6 +52,7 @@ public class ShadowFiles implements Closeable {
     //parameters
     protected final boolean write;
     protected final boolean binary;
+    protected final FileInteraction interaction;
     protected File file = null;
     protected File targetFile = null;
     protected File tempFile = null;
@@ -66,13 +63,15 @@ public class ShadowFiles implements Closeable {
     protected int rayCounter;
 
     /**
-     * Main constructor
+     * Interactive constructor. File choosers and overwrite prompts are supplied
+     * by {@code interaction}.
      *
      * @param write false - open for reading, true - open for writing
      * @param binary false - open for text I/O, true - open for binary I/O
      * @param ncol number of columns
      * @param nrays number of rays
      * @param pFile default file
+     * @param interaction dialog implementation, must not be null
      * @throws java.io.FileNotFoundException
      * @throws com.lpi.shadowfileconverter.ShadowFiles.EndOfLineException thrown when
      * end of line is reached
@@ -80,26 +79,23 @@ public class ShadowFiles implements Closeable {
      * when the integer column or ray number can not be interpreted
      * @throws com.lpi.shadowfileconverter.ShadowFiles.FileNotOpenedException thrown
      * when the user cancels file opening
-     * @throws java.lang.InterruptedException
-     * @throws java.lang.reflect.InvocationTargetException
      */
-    public ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile) throws IOException,
-            EndOfLineException, FileIsCorruptedException, FileNotOpenedException, InterruptedException, InvocationTargetException {
-        this(write, binary, ncol, nrays, pFile, true);
+    public ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile,
+            FileInteraction interaction) throws IOException, EndOfLineException,
+            FileIsCorruptedException, FileNotOpenedException {
+        this(write, binary, ncol, nrays, pFile, true, interaction);
     }
 
     /**
-     * Constructor with an explicit interactive switch. When {@code interactive}
-     * is false no Swing dialog is shown, which makes the class usable without a
-     * graphical environment. The application always uses the public
-     * five-argument constructor.
+     * Non-interactive constructor. The supplied file is opened directly and no
+     * dialog is shown, which makes the class usable without a graphical
+     * environment.
      *
      * @param write false - open for reading, true - open for writing
      * @param binary false - open for text I/O, true - open for binary I/O
      * @param ncol number of columns
      * @param nrays number of rays
-     * @param pFile file to use; mandatory in non-interactive mode
-     * @param interactive whether file choosers and overwrite prompts are shown
+     * @param pFile file to use; must not be null
      * @throws java.io.FileNotFoundException
      * @throws com.lpi.shadowfileconverter.ShadowFiles.EndOfLineException thrown when
      * end of line is reached
@@ -107,12 +103,15 @@ public class ShadowFiles implements Closeable {
      * when the integer column or ray number can not be interpreted
      * @throws com.lpi.shadowfileconverter.ShadowFiles.FileNotOpenedException thrown
      * when the user cancels file opening
-     * @throws java.lang.InterruptedException
-     * @throws java.lang.reflect.InvocationTargetException
      */
-    ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile, boolean interactive)
-            throws IOException, EndOfLineException, FileIsCorruptedException, FileNotOpenedException,
-            InterruptedException, InvocationTargetException {
+    ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile)
+            throws IOException, EndOfLineException, FileIsCorruptedException, FileNotOpenedException {
+        this(write, binary, ncol, nrays, pFile, false, null);
+    }
+
+    private ShadowFiles(boolean write, boolean binary, int ncol, int nrays, File pFile,
+            boolean interactive, FileInteraction interaction)
+            throws IOException, EndOfLineException, FileIsCorruptedException, FileNotOpenedException {
         if (ncol < 1 || ncol > MAX_NCOL) {
             throw new IllegalArgumentException("ncol must be between 1 and " + MAX_NCOL);
         }
@@ -122,8 +121,12 @@ public class ShadowFiles implements Closeable {
         if (!interactive && pFile == null) {
             throw new IllegalArgumentException("A file is required in non-interactive mode");
         }
+        if (interactive && interaction == null) {
+            throw new IllegalArgumentException("An interaction is required in interactive mode");
+        }
         this.write = write;
         this.binary = binary;
+        this.interaction = interaction;
         this.ncol = ncol;
         this.nrays = nrays;
         this.rayCounter = 0;
@@ -287,22 +290,22 @@ public class ShadowFiles implements Closeable {
     }
 
     /**
-     * Constructor without default path
+     * Interactive constructor without an initial file.
      *
-     * @param write
-     * @param binary
-     * @param ncol
-     * @param nrays
-     * @throws IOException
-     * @throws EndOfLineException
-     * @throws FileIsCorruptedException
-     * @throws FileNotOpenedException
-     * @throws InterruptedException
-     * @throws InvocationTargetException
+     * @param write false - open for reading, true - open for writing
+     * @param binary false - open for text I/O, true - open for binary I/O
+     * @param ncol number of columns
+     * @param nrays number of rays
+     * @param interaction dialog implementation, must not be null
+     * @throws IOException when the file cannot be opened
+     * @throws EndOfLineException when the header is incomplete
+     * @throws FileIsCorruptedException when the header is invalid
+     * @throws FileNotOpenedException when the user cancels the file dialog
      */
-    public ShadowFiles(boolean write, boolean binary, int ncol, int nrays) throws IOException,
-            EndOfLineException, FileIsCorruptedException, FileNotOpenedException, InterruptedException, InvocationTargetException {
-        this(write, binary, ncol, nrays, null);
+    public ShadowFiles(boolean write, boolean binary, int ncol, int nrays,
+            FileInteraction interaction) throws IOException,
+            EndOfLineException, FileIsCorruptedException, FileNotOpenedException {
+        this(write, binary, ncol, nrays, null, interaction);
     }
 
     /**
@@ -548,49 +551,35 @@ public class ShadowFiles implements Closeable {
     /**
      * Opening file for writing
      *
-     * @param title
-     * @return
-     * @throws InterruptedException
-     * @throws InvocationTargetException
+     * @param title dialog title
+     * @return true when a file was selected
      */
-    private boolean openWrite(String title) throws InterruptedException, InvocationTargetException {
-        final int[] ans = new int[1];
-        final JFileChooser fo = new JFileChooser(file);
-        fo.setDialogTitle(title);
-        safeInvokeAndWait(() -> ans[0] = fo.showSaveDialog(null));
-        if (ans[0] == JFileChooser.APPROVE_OPTION) {
-            file = fo.getSelectedFile();
-            if (file.exists()) {
-                safeInvokeAndWait(() -> ans[0] = JOptionPane.showConfirmDialog(null, "The file already exists. Overwrite?", "Warning",
-                        JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE));
-                if (ans[0] != JOptionPane.YES_OPTION) {
-                    file = null;
-                    return false;
-                }
-            }
-            return true;
+    private boolean openWrite(String title) {
+        File selected = interaction.chooseFile(true, title, file);
+        if (selected == null) {
+            return false;
         }
-        return false;
+        file = selected;
+        if (file.exists() && !interaction.confirmOverwrite(file)) {
+            file = null;
+            return false;
+        }
+        return true;
     }
 
     /**
      * Opening file for reading
      *
-     * @param title
-     * @return
-     * @throws InterruptedException
-     * @throws InvocationTargetException
+     * @param title dialog title
+     * @return true when a file was selected
      */
-    private boolean openRead(String title) throws InterruptedException, InvocationTargetException {
-        final int[] ans = new int[1];
-        final JFileChooser fo = new JFileChooser(file);
-        fo.setDialogTitle(title);
-        safeInvokeAndWait(() -> ans[0] = fo.showOpenDialog(null));
-        if (ans[0] == JFileChooser.APPROVE_OPTION) {
-            file = fo.getSelectedFile();
-            return true;
+    private boolean openRead(String title) {
+        File selected = interaction.chooseFile(false, title, file);
+        if (selected == null) {
+            return false;
         }
-        return false;
+        file = selected;
+        return true;
     }
 
     /**
@@ -653,21 +642,6 @@ public class ShadowFiles implements Closeable {
          */
         public FileNotOpenedException() {
             super();
-        }
-    }
-
-    /**
-     * Invoke and wait but check that whether it is EDT
-     *
-     * @param fn a Runnable object
-     * @throws java.lang.InterruptedException
-     * @throws java.lang.reflect.InvocationTargetException
-     */
-    public static void safeInvokeAndWait(Runnable fn) throws InterruptedException, InvocationTargetException {
-        if (SwingUtilities.isEventDispatchThread()) {
-            fn.run();
-        } else {
-            SwingUtilities.invokeAndWait(fn);
         }
     }
 }
