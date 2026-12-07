@@ -15,6 +15,7 @@
         -->
         <maven.compiler.release>26</maven.compiler.release>
         <exec.mainClass>com.lpi.shadowfileconverter.ShadowFileConverterJForme</exec.mainClass>
+        <javafx.version>26.0.2</javafx.version>
         <junit.version>5.11.4</junit.version>
     </properties>
     <build>
@@ -69,6 +70,11 @@
             <artifactId>python-community</artifactId>
             <version>25.3.4.1</version>
             <type>pom</type>
+        </dependency>
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
