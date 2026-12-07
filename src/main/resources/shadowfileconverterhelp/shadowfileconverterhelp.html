@@ -15,7 +15,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-version: 3.0
+version: 4.0
 -->
 <html lang="en">
     <head>
@@ -40,10 +40,11 @@ version: 3.0
             <p>Both directions support files with 1 to 18 columns. Results are written safely:
                 an interrupted or failed conversion never replaces an existing destination
                 file.</p>
-            <div class="note"><strong>Requirements:</strong> Java 26 or newer. Java 26 is
-                recommended because GraalPy, the Python engine, runs optimised on Java 25 and
-                26. On Java 27 and newer the engine falls back to its interpreter, which is
-                slower but fully functional.</div>
+            <div class="note"><strong>Requirements:</strong> Java 26 or newer. The JavaFX
+                runtime is resolved by Maven and copied next to the application, so no separate
+                JavaFX installation is needed. Java 26 is recommended because GraalPy, the
+                Python engine, runs optimised on Java 25 and 26. On Java 27 and newer the engine
+                falls back to its interpreter, which is slower but fully functional.</div>
         </div>
 
         <div id="i1" class="page">
@@ -141,8 +142,11 @@ if length != 0.0:
             <p>Conversions are written to a temporary file in the destination folder and moved
                 into place only after every ray has been written successfully. This means:</p>
             <ul>
-                <li>Pressing <em>Stop</em>, closing the program, or hitting an error removes
-                    the temporary output and leaves an existing destination file untouched.</li>
+                <li>Pressing <em>Stop</em> or hitting an error removes the temporary output and
+                    leaves an existing destination file untouched.</li>
+                <li>Closing the window cancels a running conversion. The destination is never
+                    written partially because the finished temporary file is moved into place in
+                    one step.</li>
                 <li>A successful conversion replaces the destination in one step, so readers
                     never see a partially written file.</li>
                 <li>The source and destination cannot be the same file.</li>
@@ -185,10 +189,12 @@ if length != 0.0:
         </div>
 
         <div id="i7" class="page">
-            <h2 class="header">Appearance, help, and license</h2>
-            <h3>Look &amp; Feel</h3>
-            <p>Select <em>Options -&gt; Look&amp;Feel</em> to choose the Metal, system, or
-                Nimbus appearance. The change applies immediately.</p>
+            <h2 class="header">Interface, help, and license</h2>
+            <h3>Main window</h3>
+            <p>The JavaFX main window contains the conversion-direction selector, the
+                <em>Start</em>/<em>Stop</em> button, and the progress panel. The <em>Options</em>
+                menu opens the parameter and script dialogs; the <em>Help</em> menu opens this
+                help and the about dialog.</p>
             <h3>This help window</h3>
             <ul>
                 <li>Choose a section from the <em>Section</em> list to jump directly to it.</li>
@@ -197,14 +203,14 @@ if length != 0.0:
                 <li>Type a word or phrase in <em>Find</em> and press Enter, <em>Find Next</em>,
                     or F3. The search moves through all sections and wraps around to the
                     beginning. Ctrl+F focuses the Find field.</li>
-                <li>Press Esc or <em>Close</em> to close the window. The window can be
-                    resized.</li>
+                <li>Press Esc or <em>Close</em> to close the window. The help window is separate
+                    from the main window and can be resized.</li>
             </ul>
             <h3>About the program</h3>
             <p>Select <em>Help -&gt; About...</em> to see the version and author. Shadow File
                 Converter is distributed under the GNU General Public License, version 3 or
                 later.</p>
-            <p class="footer">Copyright Ruslan Feshchenko, 2026. Version 3.0.</p>
+            <p class="footer">Copyright Ruslan Feshchenko, 2026. Version 4.0.</p>
         </div>
     </body>
 </html>
