@@ -183,6 +183,8 @@ public class Shadow4File implements RayFile {
                 requireId(datasetIds[column], "create dataset " + COLUMN_NAMES[column].trim());
             }
 
+            writeHdf5Attributes(targetFile.getName());
+
             writeBuffer = new double[bufferRows][NCOL];
             columnBuffer = new double[bufferRows];
             writeCount = 0;
@@ -763,6 +765,41 @@ public class Shadow4File implements RayFile {
                 hdf5.H5Aclose(attribute);
             }
             hdf5.H5Sclose(scalar);
+        }
+    }
+
+    /**
+     * Writes the HDF5 attributes that {@code S4Beam.write_h5} adds to a ray set.
+     *
+     * <p>SHADOW4 relies on these attributes to recognise a beam and to choose
+     * what to plot. The root file receives {@code default}, {@code file_name},
+     * {@code file_time}, {@code creator}, {@code HDF5_Version} and
+     * {@code h5py_version}; the {@code run001} group receives
+     * {@code NX_class} and {@code default}; the {@code begin} group receives
+     * {@code NX_class}, {@code signal} and {@code axes}; and each of the 18
+     * datasets receives a {@code long_name} attribute.</p>
+     *
+     * @param filename destination file name recorded in the {@code file_name}
+     *        attribute
+     * @throws IOException when an attribute cannot be written
+     */
+    private void writeHdf5Attributes(String filename) throws IOException {
+        writeStringAttribute(fileId, "default", "entry");
+        writeStringAttribute(fileId, "file_name", filename);
+        writeDoubleAttribute(fileId, "file_time", System.currentTimeMillis() / 1000.0);
+        writeStringAttribute(fileId, "creator", "shadowfileconverter");
+        writeStringAttribute(fileId, "HDF5_Version", "1.14.3");
+        writeStringAttribute(fileId, "h5py_version", "3.14.0");
+
+        writeStringAttribute(runGroupId, "NX_class", "NXentry");
+        writeStringAttribute(runGroupId, "default", "begin");
+
+        writeStringAttribute(groupId, "NX_class", "NXdata");
+        writeStringAttribute(groupId, "signal", "col03 z");
+        writeStringAttribute(groupId, "axes", "col01 x");
+
+        for (int column = 0; column < NCOL; column++) {
+            writeStringAttribute(datasetIds[column], "long_name", "column " + (column + 1));
         }
     }
 }
