@@ -21,6 +21,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 
 import org.bytedeco.hdf5.global.hdf5;
+import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.DoublePointer;
 import org.bytedeco.javacpp.Loader;
 import org.bytedeco.javacpp.LongPointer;
@@ -680,6 +682,87 @@ public class Shadow4File implements RayFile {
     private static void check(int result, String action) throws IOException {
         if (result < 0) {
             throw new IOException("Could not " + action + " in the HDF5 file.");
+        }
+    }
+
+    /**
+     * Writes a fixed-length string attribute to an HDF5 object.
+     *
+     * <p>The attribute is stored with a scalar dataspace and a string datatype
+     * sized to the value, matching how {@code S4Beam.write_h5} stores its
+     * string attributes.</p>
+     *
+     * @param locId identifier of the file, group, or dataset that receives the
+     *        attribute
+     * @param name attribute name
+     * @param value attribute value
+     * @throws IOException when the attribute cannot be written
+     */
+    private static void writeStringAttribute(long locId, String name, String value)
+            throws IOException {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        long stringType = hdf5.H5Tcopy(hdf5.H5T_C_S1_g());
+        requireId(stringType, "copy the string type");
+        long scalar = -1;
+        long attribute = -1;
+        BytePointer buffer = null;
+        try {
+            check(hdf5.H5Tset_size(stringType, bytes.length + 1), "size the string type");
+            check(hdf5.H5Tset_strpad(stringType, hdf5.H5T_STR_NULLPAD),
+                    "pad the string type");
+            scalar = hdf5.H5Screate(hdf5.H5S_SCALAR);
+            requireId(scalar, "create a scalar space for attribute " + name);
+            attribute = hdf5.H5Acreate2(locId, name, stringType, scalar,
+                    hdf5.H5P_DEFAULT, hdf5.H5P_DEFAULT);
+            requireId(attribute, "create attribute " + name);
+            buffer = new BytePointer(bytes.length + 1);
+            buffer.put(bytes, 0, bytes.length);
+            check(hdf5.H5Awrite(attribute, stringType, buffer), "write attribute " + name);
+        } finally {
+            if (buffer != null) {
+                buffer.close();
+            }
+            if (attribute >= 0) {
+                hdf5.H5Aclose(attribute);
+            }
+            if (scalar >= 0) {
+                hdf5.H5Sclose(scalar);
+            }
+            hdf5.H5Tclose(stringType);
+        }
+    }
+
+    /**
+     * Writes a scalar double attribute to an HDF5 object.
+     *
+     * @param locId identifier of the file, group, or dataset that receives the
+     *        attribute
+     * @param name attribute name
+     * @param value attribute value
+     * @throws IOException when the attribute cannot be written
+     */
+    private static void writeDoubleAttribute(long locId, String name, double value)
+            throws IOException {
+        long scalar = hdf5.H5Screate(hdf5.H5S_SCALAR);
+        requireId(scalar, "create a scalar space for attribute " + name);
+        long attribute = -1;
+        DoublePointer buffer = null;
+        try {
+            attribute = hdf5.H5Acreate2(locId, name, hdf5.H5T_NATIVE_DOUBLE_g(), scalar,
+                    hdf5.H5P_DEFAULT, hdf5.H5P_DEFAULT);
+            requireId(attribute, "create attribute " + name);
+            buffer = new DoublePointer(1);
+            buffer.put(0, value);
+            check(hdf5.H5Awrite(attribute, hdf5.H5T_NATIVE_DOUBLE_g(), buffer),
+                    "write attribute " + name);
+        } finally {
+            if (buffer != null) {
+                buffer.close();
+            }
+            if (attribute >= 0) {
+                hdf5.H5Aclose(attribute);
+            }
+            hdf5.H5Sclose(scalar);
         }
     }
 }
