@@ -29,7 +29,6 @@ import java.io.DataOutputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.EOFException;
-import java.io.Closeable;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
@@ -42,9 +41,9 @@ import java.util.Scanner;
  * General class for reading/writing Shadow files
  *
  * @author Ruslan Feshchenko
- * @version 4.0
+ * @version 4.1
  */
-public class ShadowFiles implements Closeable {
+public class ShadowFiles implements RayFile {
 
     //The number of columns in a standad Shadow file
     static final int MAX_NCOL = 18;
@@ -627,7 +626,28 @@ public class ShadowFiles implements Closeable {
          * @param rayNumber current ray number
          */
         public FileIsCorruptedException(int rayNumber) {
-            super();
+            this(rayNumber, null, null);
+        }
+
+        /**
+         * Creates a corruption exception with an explanatory message.
+         *
+         * @param rayNumber current ray number
+         * @param message description of the problem
+         */
+        public FileIsCorruptedException(int rayNumber, String message) {
+            this(rayNumber, message, null);
+        }
+
+        /**
+         * Creates a corruption exception with an explanatory message and cause.
+         *
+         * @param rayNumber current ray number
+         * @param message description of the problem
+         * @param cause underlying failure
+         */
+        public FileIsCorruptedException(int rayNumber, String message, Throwable cause) {
+            super(message, cause);
             this.rayNumber = rayNumber;
         }
     }

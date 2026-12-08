@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.lpi</groupId>
     <artifactId>ShadowFileConverter</artifactId>
-    <version>4.0.0</version>
+    <version>4.1.0</version>
     <packaging>jar</packaging>
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -75,6 +75,16 @@
             <groupId>org.openjfx</groupId>
             <artifactId>javafx-controls</artifactId>
             <version>${javafx.version}</version>
+        </dependency>
+        <dependency>
+            <!--
+                HDF5 is used for SHADOW4 ray sets. The platform artifact brings
+                the Java bindings and the native library for every supported
+                x86_64 platform, so the packaged application stays portable.
+            -->
+            <groupId>org.bytedeco</groupId>
+            <artifactId>hdf5-platform</artifactId>
+            <version>1.14.3-1.5.10</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

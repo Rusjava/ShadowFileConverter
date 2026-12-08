@@ -66,7 +66,7 @@ import org.graalvm.polyglot.PolyglotException;
  */
 public final class ShadowFileConverterApp extends Application {
 
-    static final String VERSION = "4.0";
+    static final String VERSION = "4.1";
 
     private static final String TITLE = "Shadow file conversion";
     private static final String DEFAULT_SCRIPT =
@@ -77,7 +77,7 @@ public final class ShadowFileConverterApp extends Application {
     private Stage stage;
     private Parent root;
     private JavaFxFileInteraction files;
-    private ComboBox<String> directionBox;
+    private ComboBox<ConversionDirection> directionBox;
     private Button startButton;
     private ProgressBar progressBar;
     private Label statusLabel;
@@ -118,7 +118,7 @@ public final class ShadowFileConverterApp extends Application {
      */
     private Parent buildRoot() {
         directionBox = new ComboBox<>(FXCollections.observableArrayList(
-                "Shadow binary -> text", "Text -> Shadow binary"));
+                ConversionDirection.values()));
         directionBox.getSelectionModel().selectFirst();
         directionBox.setPrefWidth(270);
         directionBox.setTooltip(new Tooltip("Choose the conversion direction"));
@@ -188,17 +188,18 @@ public final class ShadowFileConverterApp extends Application {
             return;
         }
 
-        boolean toBinary = directionBox.getSelectionModel().getSelectedIndex() == 1;
-        File source = files.chooseFile(false, toBinary
-                ? "Choose a text file with ray data"
-                : "Choose a binary file with ray data", lastSource);
+        ConversionDirection direction = directionBox.getValue();
+        if (direction == null) {
+            return;
+        }
+
+        File source = files.chooseFile(false, direction.sourceChooserTitle(), lastSource);
         if (source == null) {
             return;
         }
 
-        File destination = files.chooseFile(true, toBinary
-                ? "Choose a binary file to save a ray set in"
-                : "Choose a text file to save a ray set in", lastDestination);
+        File destination = files.chooseFile(true, direction.destinationChooserTitle(),
+                lastDestination);
         if (destination == null) {
             return;
         }
@@ -208,7 +209,7 @@ public final class ShadowFileConverterApp extends Application {
         lastSource = source;
         lastDestination = destination;
 
-        ConversionTask task = new ConversionTask(toBinary, firstColumn, lastColumn,
+        ConversionTask task = new ConversionTask(direction, firstColumn, lastColumn,
                 maxNrays, source, destination, script);
         task.progressProperty().addListener((observable, oldValue, newValue) -> {
             double progress = newValue.doubleValue();
@@ -276,9 +277,10 @@ public final class ShadowFileConverterApp extends Application {
         Spinner<Integer> firstColumnSpinner = integerSpinner(1, ShadowFiles.MAX_NCOL, firstColumn);
         Spinner<Integer> lastColumnSpinner = integerSpinner(1, ShadowFiles.MAX_NCOL, lastColumn);
 
-        boolean textToBinary = directionBox.getSelectionModel().getSelectedIndex() == 1;
-        firstColumnSpinner.setDisable(textToBinary);
-        lastColumnSpinner.setDisable(textToBinary);
+        ConversionDirection selected = directionBox.getValue();
+        boolean projection = selected != null && selected.supportsColumnProjection();
+        firstColumnSpinner.setDisable(!projection);
+        lastColumnSpinner.setDisable(!projection);
 
         GridPane grid = new GridPane();
         grid.setHgap(10);
@@ -350,7 +352,7 @@ public final class ShadowFileConverterApp extends Application {
         alert.setContentText("Version: " + VERSION + "\n"
                 + "Date: December 2026\n"
                 + "Author: Ruslan Feshchenko\n\n"
-                + "Converts SHADOW ray sets between binary and text files.\n"
+                + "Converts SHADOW ray sets between binary, HDF5, and text files.\n"
                 + "Licensed under the GNU General Public License, version 3 or later.");
         alert.getDialogPane().setPrefWidth(440);
         alert.showAndWait();
@@ -451,7 +453,9 @@ public final class ShadowFileConverterApp extends Application {
             return "The number of columns is less than specified on line " + ex.rayNumber + " !";
         }
         if (throwable instanceof ShadowFiles.FileIsCorruptedException ex) {
-            return "The file is corrupted! (line: " + ex.rayNumber + ")";
+            String message = "The file is corrupted! (line: " + ex.rayNumber + ")";
+            String reason = ex.getMessage();
+            return reason == null || reason.isBlank() ? message : message + "\n" + reason;
         }
         if (throwable instanceof ShadowFiles.FileNotOpenedException) {
             return "The conversion was cancelled.";

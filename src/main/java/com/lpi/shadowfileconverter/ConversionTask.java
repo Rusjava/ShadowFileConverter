@@ -19,6 +19,7 @@ package com.lpi.shadowfileconverter;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.function.BooleanSupplier;
 
 import javafx.concurrent.Task;
 
@@ -35,11 +36,11 @@ import org.graalvm.polyglot.io.IOAccess;
  * Python script once per ray, projects the requested columns, and reports its
  * progress through {@link #updateProgress(double)}. Cancelling the task stops
  * the loop and leaves the destination untouched because
- * {@link ShadowFiles#close()} removes an uncommitted temporary output.</p>
+ * {@link RayFile#close()} removes an uncommitted temporary output.</p>
  */
 final class ConversionTask extends Task<Integer> {
 
-    private final boolean toBinary;
+    private final ConversionDirection direction;
     private final int firstColumn;
     private final int lastColumn;
     private final int maxRays;
@@ -50,7 +51,7 @@ final class ConversionTask extends Task<Integer> {
     /**
      * Creates a conversion task.
      *
-     * @param toBinary true for text to binary, false for binary to text
+     * @param direction conversion direction
      * @param firstColumn first column to export
      * @param lastColumn last column to export
      * @param maxRays maximum number of rays to process
@@ -58,9 +59,9 @@ final class ConversionTask extends Task<Integer> {
      * @param destination destination file
      * @param scriptText Python script, or blank for no scripting
      */
-    ConversionTask(boolean toBinary, int firstColumn, int lastColumn, int maxRays,
-            File source, File destination, String scriptText) {
-        this.toBinary = toBinary;
+    ConversionTask(ConversionDirection direction, int firstColumn, int lastColumn,
+            int maxRays, File source, File destination, String scriptText) {
+        this.direction = direction;
         this.firstColumn = firstColumn;
         this.lastColumn = lastColumn;
         this.maxRays = maxRays;
@@ -71,32 +72,62 @@ final class ConversionTask extends Task<Integer> {
 
     @Override
     protected Integer call() throws Exception {
+        int processedRays = convert(direction, firstColumn, lastColumn, maxRays,
+                source, destination, scriptText, this::updateProgress, this::isCancelled);
+        updateProgress(1, 1);
+        return processedRays;
+    }
+
+    /**
+     * Runs one conversion without the JavaFX task machinery.
+     *
+     * @param direction conversion direction
+     * @param firstColumn first column to export
+     * @param lastColumn last column to export
+     * @param maxRays maximum number of rays to process
+     * @param source source file
+     * @param destination destination file
+     * @param scriptText Python script, or blank for no scripting
+     * @param progress progress callback
+     * @param cancelled cancellation check
+     * @return the number of processed rays
+     * @throws Exception when the conversion fails
+     */
+    static int convert(ConversionDirection direction, int firstColumn, int lastColumn,
+            int maxRays, File source, File destination, String scriptText,
+            ProgressReporter progress, BooleanSupplier cancelled) throws Exception {
         int processedRays = 0;
 
-        try (ShadowFiles reader = new ShadowFiles(false, !toBinary,
+        try (RayFile reader = RayFiles.openForReading(direction.getSourceFormat(),
                 ShadowFiles.MAX_NCOL, maxRays, source)) {
             int nrays = reader.getNrays();
             int ncols = reader.getNcol();
+            validateSourceColumns(direction, ncols);
+
+            boolean project = direction.supportsColumnProjection();
             int minCol = Math.max(1, Math.min(firstColumn, ncols));
             int maxCol = Math.max(minCol, Math.min(lastColumn, ncols));
-            int outNcol = toBinary ? ncols : maxCol - minCol + 1;
+            int outNcol = project ? maxCol - minCol + 1
+                    : (direction.getDestinationFormat() == RayFormat.SHADOW4_HDF5
+                            ? Shadow4File.NCOL : ncols);
 
-            try (ShadowFiles writer = new ShadowFiles(true, toBinary, outNcol, nrays, destination)) {
-                if (isSameFile(source, destination)) {
-                    throw new IllegalArgumentException(
-                            "The source and destination files must be different.");
-                }
+            if (isSameFile(source, destination)) {
+                throw new IllegalArgumentException(
+                        "The source and destination files must be different.");
+            }
 
+            try (RayFile writer = RayFiles.openForWriting(
+                    direction.getDestinationFormat(), outNcol, nrays, destination)) {
                 double[] ray = new double[ncols];
-                double[] truncated = toBinary ? null : new double[outNcol];
-                Context context = createContext();
+                double[] truncated = project ? new double[outNcol] : null;
+                Context context = createContext(scriptText);
                 try {
                     Source script = context == null ? null
                             : Source.newBuilder("python", scriptText, "shadow-script.py").build();
                     int lastProgress = -1;
 
                     for (int i = 0; i < nrays; i++) {
-                        if (isCancelled()) {
+                        if (cancelled.getAsBoolean()) {
                             return processedRays;
                         }
                         reader.read(ray);
@@ -106,18 +137,18 @@ final class ConversionTask extends Task<Integer> {
                             context.eval(script);
                         }
 
-                        if (toBinary) {
-                            writer.write(ray);
-                        } else {
+                        if (project) {
                             System.arraycopy(ray, minCol - 1, truncated, 0, outNcol);
                             writer.write(truncated);
+                        } else {
+                            writer.write(ray);
                         }
 
                         processedRays++;
-                        int progress = (int) (100L * processedRays / nrays);
-                        if (progress != lastProgress) {
-                            updateProgress(processedRays, nrays);
-                            lastProgress = progress;
+                        int percent = (int) (100L * processedRays / nrays);
+                        if (percent != lastProgress) {
+                            progress.report(processedRays, nrays);
+                            lastProgress = percent;
                         }
                     }
 
@@ -131,16 +162,35 @@ final class ConversionTask extends Task<Integer> {
             }
         }
 
-        updateProgress(1, 1);
         return processedRays;
+    }
+
+    /**
+     * Rejects source files whose column count cannot be stored in the
+     * destination format.
+     *
+     * <p>Text files can hold any number of columns, but a SHADOW4 HDF5 ray set
+     * always has exactly 18 columns. Text-to-HDF5 conversion therefore needs a
+     * source with exactly 18 columns.</p>
+     *
+     * @param direction conversion direction
+     * @param ncols number of columns in the source
+     */
+    static void validateSourceColumns(ConversionDirection direction, int ncols) {
+        if (direction.getDestinationFormat() == RayFormat.SHADOW4_HDF5
+                && ncols != Shadow4File.NCOL) {
+            throw new IllegalArgumentException("A SHADOW4 ray set requires exactly "
+                    + Shadow4File.NCOL + " columns, but the source file has " + ncols + ".");
+        }
     }
 
     /**
      * Builds the Python context when a script is configured.
      *
+     * @param scriptText Python script, or blank for no scripting
      * @return a new context, or null when scripting is disabled
      */
-    private Context createContext() {
+    private static Context createContext(String scriptText) {
         if (scriptText == null || scriptText.isBlank()) {
             return null;
         }
@@ -169,5 +219,20 @@ final class ConversionTask extends Task<Integer> {
             return Files.isSameFile(first.toPath(), second.toPath());
         }
         return first.getCanonicalFile().equals(second.getCanonicalFile());
+    }
+
+    /**
+     * Receives conversion progress without depending on the JavaFX toolkit.
+     */
+    @FunctionalInterface
+    interface ProgressReporter {
+
+        /**
+         * Reports progress.
+         *
+         * @param done processed rays
+         * @param total total rays
+         */
+        void report(int done, int total);
     }
 }

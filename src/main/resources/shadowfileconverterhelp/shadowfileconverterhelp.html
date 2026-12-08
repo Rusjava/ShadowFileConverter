@@ -15,7 +15,7 @@ GNU General Public License for more details.
 You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-version: 4.0
+version: 4.1
 -->
 <html lang="en">
     <head>
@@ -26,20 +26,27 @@ version: 4.0
     <body>
         <div id="i0" class="page">
             <h2 class="header">Overview</h2>
-            <p><strong>Shadow File Converter</strong> converts SHADOW ray sets between the
-                binary Fortran record format and a readable text format. It can also export a
-                range of columns and run a Python script on every ray while converting.</p>
+            <p><strong>Shadow File Converter</strong> converts SHADOW ray sets between
+                the SHADOW3 binary Fortran record format, the SHADOW4 HDF5 format,
+                and a readable text format. It can also export a range of columns
+                and run a Python script on every ray while converting.</p>
             <ul>
-                <li><strong>Binary to text</strong> for inspection, editing, or processing with
-                    other tools.</li>
-                <li><strong>Text to binary</strong> to turn an edited ray set back into a
-                    SHADOW input file.</li>
-                <li><strong>Column projection</strong> to keep only the columns you need.</li>
+                <li><strong>SHADOW3 binary to text</strong> for inspection, editing,
+                    or processing with other tools.</li>
+                <li><strong>Text to SHADOW3 binary</strong> to turn an edited ray set
+                    back into a SHADOW input file.</li>
+                <li><strong>SHADOW4 HDF5 to text</strong> to inspect or edit a ray set
+                    produced by SHADOW4.</li>
+                <li><strong>Text to SHADOW4 HDF5</strong> to create an 18-column ray
+                    set that SHADOW4 can load.</li>
+                <li><strong>Column projection</strong> to keep only the columns you
+                    need when writing text.</li>
                 <li><strong>Python scripting</strong> to transform each ray on the fly.</li>
             </ul>
-            <p>Both directions support files with 1 to 18 columns. Results are written safely:
-                an interrupted or failed conversion never replaces an existing destination
-                file.</p>
+            <p>SHADOW3 and text files can hold 1 to 18 columns. A SHADOW4 ray set
+                always has exactly 18 columns, so text-to-HDF5 conversion requires an
+                18-column text file. Results are written safely: an interrupted or
+                failed conversion never replaces an existing destination file.</p>
             <div class="note"><strong>Requirements:</strong> Java 26 or newer. The JavaFX
                 runtime is resolved by Maven and copied next to the application, so no separate
                 JavaFX installation is needed. Java 26 is recommended because GraalPy, the
@@ -59,6 +66,13 @@ version: 4.0
             <p>The progress panel reports how many rays were processed or that the conversion
                 was interrupted. The main controls are disabled while a conversion is
                 running.</p>
+            <h3>Conversion directions</h3>
+            <ul>
+                <li><em>Shadow3 binary -&gt; text</em> and <em>Text -&gt; Shadow3 binary</em>
+                    use the SHADOW3 Fortran record format.</li>
+                <li><em>Shadow4 HDF5 -&gt; text</em> and <em>Text -&gt; Shadow4 HDF5</em>
+                    use the HDF5 layout written by SHADOW4.</li>
+            </ul>
             <h3>Destination and overwrite rules</h3>
             <ul>
                 <li>If the destination already exists, you are asked before it is replaced.
@@ -78,11 +92,13 @@ version: 4.0
                 are converted; if it contains more, only the requested number is written. This
                 is useful for quick test conversions of large files.</p>
             <h3>Exported columns</h3>
-            <p>For binary-to-text conversion, <em>First column</em> and <em>Last column</em>
-                select the range to export. Columns are numbered from 1 to 18. If the last
-                column is smaller than the first, it is raised to the first column; values
-                beyond the file's column count are clamped to the file. The column options are
-                disabled when converting text to binary.</p>
+            <p>When the destination is a text file, <em>First column</em> and
+                <em>Last column</em> select the range to export. Columns are numbered
+                from 1 to 18. If the last column is smaller than the first, it is
+                raised to the first column; values beyond the file's column count are
+                clamped to the file. The column options are disabled when converting
+                to a binary or HDF5 file, because those formats keep the full ray
+                layout.</p>
             <div class="note">A Python script always receives the complete ray, including
                 columns that are not exported. Projection is applied after the script has
                 run.</div>
@@ -101,7 +117,7 @@ version: 4.0
                 representation, so converting binary to text and back preserves every finite
                 double exactly. A line with fewer values than the declared column count is
                 reported as an error; values beyond the declared count are ignored.</p>
-            <h3>Binary files</h3>
+            <h3>SHADOW3 binary files</h3>
             <p>Binary files use Fortran 77 unformatted records with 4-byte little-endian
                 integers and IEEE-754 doubles:</p>
             <ul>
@@ -112,6 +128,25 @@ version: 4.0
             <p>The column count must be between 1 and 18, the ray count must not be negative,
                 and the reserved flags must be zero. Files that violate these rules are
                 rejected as corrupted instead of being partially converted.</p>
+            <h3>SHADOW4 HDF5 files</h3>
+            <p>A SHADOW4 ray set is an HDF5 file written by
+                <code>S4Beam.write_h5</code>. The root contains a <code>run001</code>
+                group with <code>NX_class="NXentry"</code> and a <code>begin</code>
+                subgroup with <code>NX_class="NXdata"</code>. The subgroup holds 18
+                one-dimensional <code>float64</code> datasets named with the
+                column number and short name:</p>
+            <pre>run001/begin/
+  " 1: X", " 2: Y", " 3: Z", " 4: X'", " 5: Z'", " 6: Z'",
+  " 7: Exₛ", " 8: Eyₛ", " 9: Ezₛ", "10: Flag", "11: K", "12: Idx",
+  "13: Opt. Path", "14: Phaseₛ", "15: Phaseₚ",
+  "16: Exₚ", "17: Eyₚ", "18: Ezₚ"</pre>
+            <p>All 18 datasets must have the same length. Reading is also accepted from
+                a top-level <code>begin</code> group. Text-to-HDF5 conversion writes
+                these datasets, so the resulting file can be loaded with
+                <code>S4Beam.load_h5</code>. Attributes other than the datasets are not
+                required.</p>
+            <div class="note">The HDF5 runtime is bundled with the application. No
+                separate HDF5 installation is needed.</div>
         </div>
 
         <div id="i4" class="page">
@@ -161,9 +196,18 @@ if length != 0.0:
         <div id="i6" class="page">
             <h2 class="header">Troubleshooting</h2>
             <h3>"The file is corrupted!"</h3>
-            <p>The header or a record marker does not match the selected format. Check that the
-                conversion direction matches the file: text files cannot be read as binary
-                files and vice versa. Also check the declared column and ray counts.</p>
+            <p>A header, record marker, or HDF5 dataset does not match the selected
+                format. Check that the conversion direction matches the file: text,
+                SHADOW3 binary, and SHADOW4 HDF5 files cannot be read as one another.
+                Also check the declared column and ray counts.</p>
+            <h3>"The file does not contain SHADOW4 ray data"</h3>
+            <p>The file is valid HDF5 but has no <code>run001/begin</code> (or
+                <code>begin</code>) group with the 18 SHADOW4 datasets. Check that the
+                file was written by SHADOW4 and that the correct file was selected.</p>
+            <h3>"A SHADOW4 ray set requires exactly 18 columns"</h3>
+            <p>The selected text file has a different number of columns. SHADOW4
+                always stores 18 columns, so add the missing columns to the text file
+                or choose a different source.</p>
             <h3>"The number of columns is less than specified on line N"</h3>
             <p>A text line has fewer values than the header declares. Add the missing values or
                 correct the header count.</p>
@@ -179,8 +223,9 @@ if length != 0.0:
                 Fix the script and start the conversion again; the previous destination is
                 unchanged.</p>
             <h3>The column options are disabled</h3>
-            <p>Column projection is only available for binary-to-text conversion. Switch the
-                direction to enable the first and last column fields.</p>
+            <p>Column projection is only available when the destination is a text
+                file. Switch the direction to a text destination to enable the first
+                and last column fields.</p>
             <h3>Conversion is slower than expected</h3>
             <p>A Python script is executed for every ray, so a complex script dominates the run
                 time. In addition, GraalPy uses its optimised runtime on Java 25 and 26 and its
@@ -210,7 +255,7 @@ if length != 0.0:
             <p>Select <em>Help -&gt; About...</em> to see the version and author. Shadow File
                 Converter is distributed under the GNU General Public License, version 3 or
                 later.</p>
-            <p class="footer">Copyright Ruslan Feshchenko, 2026. Version 4.0.</p>
+            <p class="footer">Copyright Ruslan Feshchenko, 2026. Version 4.1.</p>
         </div>
     </body>
 </html>
