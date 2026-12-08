@@ -30,6 +30,7 @@ import java.nio.file.Path;
 import java.util.stream.Stream;
 
 import org.bytedeco.hdf5.global.hdf5;
+import org.bytedeco.javacpp.BytePointer;
 import org.bytedeco.javacpp.DoublePointer;
 import org.bytedeco.javacpp.Loader;
 import org.junit.jupiter.api.Test;
@@ -275,6 +276,87 @@ class Shadow4FileTest {
         File file = directory.resolve("never.h5").toFile();
         assertThrows(IllegalArgumentException.class,
                 () -> new Shadow4File(true, Shadow4File.NCOL - 1, 1, file));
+    }
+
+    @Test
+    void generatedFileCarriesShadow4Attributes() throws Exception {
+        double[][] rays = new double[3][Shadow4File.NCOL];
+        File file = directory.resolve("attributes.h5").toFile();
+        write(file, rays, true);
+
+        Loader.load(hdf5.class);
+        long h5 = hdf5.H5Fopen(file.getAbsolutePath(), hdf5.H5F_ACC_RDONLY, hdf5.H5P_DEFAULT);
+        assertTrue(h5 >= 0, "The generated file must be a valid HDF5 file");
+        try {
+            // Root file attributes.
+            assertEquals("entry", readStringAttribute(h5, "default"));
+            assertTrue(hdf5.H5Aexists(h5, "file_name") > 0);
+            assertTrue(hdf5.H5Aexists(h5, "creator") > 0);
+
+            // run001 group attributes.
+            long run = hdf5.H5Gopen2(h5, "run001", hdf5.H5P_DEFAULT);
+            assertTrue(run >= 0);
+            try {
+                assertEquals("NXentry", readStringAttribute(run, "NX_class"));
+                assertEquals("begin", readStringAttribute(run, "default"));
+            } finally {
+                hdf5.H5Gclose(run);
+            }
+
+            // begin group and dataset attributes.
+            long begin = hdf5.H5Gopen2(h5, "run001/begin", hdf5.H5P_DEFAULT);
+            assertTrue(begin >= 0);
+            try {
+                assertEquals("NXdata", readStringAttribute(begin, "NX_class"));
+                assertEquals("col03 z", readStringAttribute(begin, "signal"));
+                assertEquals("col01 x", readStringAttribute(begin, "axes"));
+
+                for (int column = 0; column < Shadow4File.NCOL; column++) {
+                    long dataset = hdf5.H5Dopen2(begin, DATASET_NAMES[column],
+                            hdf5.H5P_DEFAULT);
+                    assertTrue(dataset >= 0, DATASET_NAMES[column]);
+                    try {
+                        assertEquals("column " + (column + 1),
+                                readStringAttribute(dataset, "long_name"));
+                    } finally {
+                        hdf5.H5Dclose(dataset);
+                    }
+                }
+            } finally {
+                hdf5.H5Gclose(begin);
+            }
+        } finally {
+            hdf5.H5Fclose(h5);
+        }
+    }
+
+    /**
+     * Reads a fixed-length string attribute from an HDF5 object.
+     *
+     * @param locId file, group, or dataset identifier
+     * @param name attribute name
+     * @return the attribute value without trailing null padding
+     * @throws Exception when the attribute cannot be read
+     */
+    private static String readStringAttribute(long locId, String name) throws Exception {
+        long attribute = hdf5.H5Aopen(locId, name, hdf5.H5P_DEFAULT);
+        assertTrue(attribute >= 0, "Attribute " + name + " must exist");
+        long type = hdf5.H5Aget_type(attribute);
+        try {
+            long size = hdf5.H5Tget_size(type);
+            BytePointer buffer = new BytePointer(size);
+            try {
+                assertEquals(0, hdf5.H5Aread(attribute, type, buffer));
+                String value = buffer.getString();
+                int terminator = value.indexOf('\u0000');
+                return terminator >= 0 ? value.substring(0, terminator) : value;
+            } finally {
+                buffer.close();
+            }
+        } finally {
+            hdf5.H5Tclose(type);
+            hdf5.H5Aclose(attribute);
+        }
     }
 
     /**
