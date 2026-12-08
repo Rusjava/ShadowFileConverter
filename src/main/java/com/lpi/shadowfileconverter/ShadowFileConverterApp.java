@@ -19,6 +19,13 @@ package com.lpi.shadowfileconverter;
 import java.io.EOFException;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import javafx.application.Application;
@@ -49,6 +56,7 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
+import javafx.stage.DirectoryChooser;
 import javafx.stage.Stage;
 
 import javax.swing.SwingUtilities;
@@ -68,6 +76,9 @@ public final class ShadowFileConverterApp extends Application {
 
     static final String VERSION = "4.1";
 
+    static final String PARAM_FILE_NAME = "param.ini";
+    static final String PARAM_WORKING_DIRECTORY = "working_directory";
+
     private static final String TITLE = "Shadow file conversion";
     private static final String DEFAULT_SCRIPT =
             "# 'ray' is a Java double[] containing all columns of the current ray.\n"
@@ -83,6 +94,7 @@ public final class ShadowFileConverterApp extends Application {
     private Label statusLabel;
     private MenuItem parametersItem;
     private MenuItem scriptItem;
+    private MenuItem workingDirectoryItem;
 
     private int maxNrays = 100000;
     private int firstColumn = 1;
@@ -90,6 +102,7 @@ public final class ShadowFileConverterApp extends Application {
     private String script = "";
     private File lastSource;
     private File lastDestination;
+    private static File workingDirectory;
     private Task<Integer> worker;
     private boolean working;
 
@@ -97,6 +110,7 @@ public final class ShadowFileConverterApp extends Application {
     public void start(Stage primaryStage) {
         this.stage = primaryStage;
         this.files = new JavaFxFileInteraction(primaryStage);
+        ShadowFileConverterApp.workingDirectory = readWorkingDirectory();
 
         primaryStage.setTitle(TITLE);
         this.root = buildRoot();
@@ -157,13 +171,16 @@ public final class ShadowFileConverterApp extends Application {
      * @return the configured menu bar
      */
     private MenuBar buildMenuBar() {
+        workingDirectoryItem = new MenuItem("Working directory...");
+        workingDirectoryItem.setOnAction(event -> showWorkingDirectory());
+
         parametersItem = new MenuItem("Parameters...");
         parametersItem.setOnAction(event -> showParameters());
 
         scriptItem = new MenuItem("Script...");
         scriptItem.setOnAction(event -> showScript());
 
-        Menu options = new Menu("Options", null, parametersItem,
+        Menu options = new Menu("Options", null, workingDirectoryItem, parametersItem,
                 new SeparatorMenuItem(), scriptItem);
 
         MenuItem help = new MenuItem("Help topics...");
@@ -193,7 +210,8 @@ public final class ShadowFileConverterApp extends Application {
             return;
         }
 
-        File source = files.chooseFile(false, direction.sourceChooserTitle(), lastSource);
+        File source = files.chooseFile(false, direction.sourceChooserTitle(),
+                lastSource != null ? lastSource : workingDirectory);
         if (source == null) {
             return;
         }
@@ -201,7 +219,7 @@ public final class ShadowFileConverterApp extends Application {
         // The native save dialog already asks before replacing an existing
         // file, so no additional confirmation is shown here.
         File destination = files.chooseFile(true, direction.destinationChooserTitle(),
-                lastDestination);
+                lastDestination != null ? lastDestination : workingDirectory);
         if (destination == null) {
             return;
         }
@@ -252,6 +270,7 @@ public final class ShadowFileConverterApp extends Application {
         directionBox.setDisable(working);
         parametersItem.setDisable(working);
         scriptItem.setDisable(working);
+        workingDirectoryItem.setDisable(working);
     }
 
     /**
@@ -337,6 +356,22 @@ public final class ShadowFileConverterApp extends Application {
         Optional<ButtonType> result = dialog.showAndWait();
         if (result.isPresent() && result.get() == ButtonType.OK) {
             script = editor.getText();
+        }
+    }
+
+    /**
+     * Shows a dialog to select the working directory. The selected directory
+     * is saved to {@value #PARAM_FILE_NAME} in the application directory.
+     */
+    private void showWorkingDirectory() {
+        DirectoryChooser chooser = new DirectoryChooser();
+        chooser.setTitle("Select working directory");
+        chooser.setInitialDirectory(workingDirectory);
+        File dir = chooser.showDialog(stage);
+        if (dir != null) {
+            workingDirectory = dir;
+            writeWorkingDirectory(workingDirectory);
+            statusLabel.setText("Working directory set to: " + dir.getAbsolutePath());
         }
     }
 
@@ -496,10 +531,61 @@ public final class ShadowFileConverterApp extends Application {
     }
 
     /**
-     * Starts the JavaFX application.
+     * Reads the working directory from {@value #PARAM_FILE_NAME} in the application
+     * directory. Returns {@code null} when the file or key is missing -- or when
+     * this is the first run and no {@value #PARAM_FILE_NAME} has been saved yet.
      *
-     * @param args command-line arguments
+     * @return the saved working directory, or null
      */
+    private static File readWorkingDirectory() {
+        if (workingDirectory == null) {
+            return null;
+        }
+        Path paramFile = Paths.get(workingDirectory.getParent(), PARAM_FILE_NAME);
+        if (!Files.exists(paramFile)) {
+            return null;
+        }
+        try {
+            List<String> lines = Files.readAllLines(paramFile, StandardCharsets.UTF_8);
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                    continue;
+                }
+                int eq = trimmed.indexOf('=');
+                if (eq < 0) {
+                    continue;
+                }
+                String name = trimmed.substring(0, eq).trim();
+                if (PARAM_WORKING_DIRECTORY.equals(name)) {
+                    String value = trimmed.substring(eq + 1).trim();
+                    return new File(value);
+                }
+            }
+        } catch (IOException ex) {
+            // ignore; fall through to null
+        }
+        return null;
+    }
+
+    /**
+     * Writes the working directory to {@value #PARAM_FILE_NAME} in the application
+     * directory.
+     *
+     * @param dir the directory to save
+     */
+    private static void writeWorkingDirectory(File dir) {
+        Path paramFile = Paths.get(dir.getParent(), PARAM_FILE_NAME);
+        String line = PARAM_WORKING_DIRECTORY + "=" + dir.getAbsolutePath();
+        try {
+            Files.write(paramFile, List.of(line), StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        } catch (IOException ex) {
+            // ignore; the setting is non-critical
+        }
+    }
+
+    /** Starts the JavaFX application. */
     public static void main(String[] args) {
         launch(args);
     }
