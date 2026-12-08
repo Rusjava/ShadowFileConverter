@@ -76,6 +76,41 @@ class Shadow4FileTest {
     }
 
     @Test
+    void lostRayFlagIsNormalizedToShadow4Semantics() throws Exception {
+        double[][] rays = {
+            {0.0, -1.0 / 3.0, Double.MIN_VALUE, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0,
+                10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0},
+            {1.5, 1.0E-300, Double.MAX_VALUE, -4.0, -5.0, -6.0, -7.0, -8.0, -9.0,
+                -10.0, -11.0, -12.0, -13.0, -14.0, -15.0, -16.0, -17.0, -18.0}
+        };
+        double[][] expected = {
+            {0.0, -1.0 / 3.0, Double.MIN_VALUE, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0,
+                10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0},
+            {1.5, 1.0E-300, Double.MAX_VALUE, -4.0, -5.0, -6.0, -7.0, -8.0, -9.0,
+                -10.0, -11.0, -12.0, -13.0, -14.0, -15.0, -16.0, -17.0, -18.0}
+        };
+        // The first ray is lost with the zero-based flag that some SHADOW3 sources
+        // use for lost rays; it must come out as the SHADOW4 lost value. The second
+        // ray is lost with a negative flag and must be preserved.
+        rays[0][9] = 0.0;
+        rays[1][9] = -1.0;
+        expected[0][9] = -1.0;
+        expected[1][9] = -1.0;
+
+        File file = directory.resolve("flags.h5").toFile();
+        write(file, rays, true);
+
+        try (Shadow4File reader = new Shadow4File(false, Shadow4File.NCOL, rays.length, file)) {
+            assertEquals(rays.length, reader.getNrays());
+            double[] buffer = new double[Shadow4File.NCOL];
+            for (double[] exp : expected) {
+                reader.read(buffer);
+                assertArrayEquals(exp, buffer);
+            }
+        }
+    }
+
+    @Test
     void multipleBufferFlushesPreserveAllRows() throws Exception {
         int count = 20005;
         double[][] rays = new double[count][Shadow4File.NCOL];
@@ -83,6 +118,7 @@ class Shadow4FileTest {
             for (int column = 0; column < Shadow4File.NCOL; column++) {
                 rays[row][column] = row * 0.25 - column;
             }
+            rays[row][9] = 1.0; // a good ray: positive flag, not the lost value
         }
         File file = directory.resolve("many.h5").toFile();
         write(file, rays, true);

@@ -44,6 +44,13 @@ import org.bytedeco.javacpp.LongPointer;
  * <p>Output is written to a temporary file next to the destination and moved
  * into place only after {@link #commit()} and a successful {@link #close()}.
  * Rows are buffered so that each HDF5 write covers many rays.</p>
+ *
+ * <p>The lost-ray flag follows the SHADOW ray-set semantics shared by SHADOW3
+ * and SHADOW4: a positive flag marks a good ray, a negative flag a lost ray.
+ * Values that are not positive, such as the zero flag that some SHADOW3 sources
+ * use for lost rays, are rewritten to the SHADOW4 lost value, so a generated file
+ * never mixes ray arrays sized for good rays with ray arrays sized for all the
+ * stored rays.</p>
  */
 public class Shadow4File implements RayFile {
 
@@ -51,6 +58,11 @@ public class Shadow4File implements RayFile {
      * Number of columns in a SHADOW4 ray set.
      */
     static final int NCOL = 18;
+
+    /**
+     * Lost-ray flag used by SHADOW4 when a ray has to be marked as lost.
+     */
+    private static final double FLAG_LOST_VALUE = -1.0;
 
     /**
      * Dataset names used by {@code S4Beam.column_short_names_with_column_number()}.
@@ -316,6 +328,7 @@ public class Shadow4File implements RayFile {
             throw new IOException("The SHADOW4 file is not open for writing.");
         }
         System.arraycopy(ray, 0, writeBuffer[writeCount], 0, NCOL);
+        writeBuffer[writeCount][9] = normalizeLostFlag(ray[9]);
         writeCount++;
         rayCounter++;
         if (writeCount == writeBuffer.length) {
@@ -401,6 +414,7 @@ public class Shadow4File implements RayFile {
         for (int column = 0; column < NCOL; column++) {
             ray[column] = readBuffer[column][readPos];
         }
+        ray[9] = normalizeLostFlag(ray[9]);
         readPos++;
         rayCounter++;
     }
@@ -584,6 +598,29 @@ public class Shadow4File implements RayFile {
         } catch (AtomicMoveNotSupportedException ex) {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
+    }
+
+    /**
+     * Ensures that a lost-ray flag follows the SHADOW ray-set semantics.
+     *
+     * <p>A positive flag marks a good ray, a negative flag a lost ray; the
+     * SHADOW4 lost value is negative. Flags that are not positive, such as the
+     * zero flag that some SHADOW3 sources use for lost rays, are rewritten to
+     * the SHADOW4 lost value, so a ray set written to or read from SHADOW4 never
+     * carries an ambiguous flag that makes the good-ray and all-ray views
+     * disagree.</p>
+     *
+     * @param flag raw lost-ray flag of the ray
+     * @return the normalized flag
+     */
+    private static double normalizeLostFlag(double flag) {
+        if (flag > 0.0) {
+            return flag;
+        }
+        if (flag < 0.0) {
+            return flag;
+        }
+        return FLAG_LOST_VALUE;
     }
 
     /**
