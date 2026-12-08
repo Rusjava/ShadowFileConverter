@@ -75,8 +75,9 @@ version: 4.1
             </ul>
             <h3>Destination and overwrite rules</h3>
             <ul>
-                <li>If the destination already exists, you are asked before it is replaced.
-                    Choosing <em>No</em> cancels the conversion without changing the file.</li>
+                <li>If the destination already exists, the save dialog asks before it is
+                    replaced. Choosing <em>No</em> returns to the dialog so another name
+                    can be chosen; cancelling the dialog leaves the file unchanged.</li>
                 <li>The source and destination must be different files.</li>
                 <li>If the destination cannot be created, the conversion stops and the source
                     is left untouched.</li>
@@ -189,8 +190,8 @@ if length != 0.0:
             <p>Errors are reported in a dialog and in the progress panel. Common messages are
                 explained in the troubleshooting section.</p>
             <div class="note"><strong>Note:</strong> when the destination already exists, the
-                overwrite question appears before the conversion starts. Declining the question
-                cancels the whole operation.</div>
+                save dialog asks before the conversion starts. Cancelling the dialog leaves the
+                existing file unchanged.</div>
         </div>
 
         <div id="i6" class="page">

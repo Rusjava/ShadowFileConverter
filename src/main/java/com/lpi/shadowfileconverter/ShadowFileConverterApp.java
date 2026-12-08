@@ -198,12 +198,11 @@ public final class ShadowFileConverterApp extends Application {
             return;
         }
 
+        // The native save dialog already asks before replacing an existing
+        // file, so no additional confirmation is shown here.
         File destination = files.chooseFile(true, direction.destinationChooserTitle(),
                 lastDestination);
         if (destination == null) {
-            return;
-        }
-        if (destination.exists() && !files.confirmOverwrite(destination)) {
             return;
         }
         lastSource = source;

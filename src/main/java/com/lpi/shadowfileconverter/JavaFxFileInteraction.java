@@ -58,6 +58,17 @@ final class JavaFxFileInteraction implements FileInteraction {
         return save ? chooser.showSaveDialog(owner) : chooser.showOpenDialog(owner);
     }
 
+    /**
+     * Asks whether an existing destination file may be replaced.
+     *
+     * <p>The JavaFX save dialog already presents its own overwrite confirmation,
+     * so callers that use {@link #chooseFile} with {@code save = true} must not
+     * call this method as well. It remains available for callers that obtained
+     * the destination by other means.</p>
+     *
+     * @param file existing destination file
+     * @return true when the user agrees to overwrite it
+     */
     @Override
     public boolean confirmOverwrite(File file) {
         ButtonType yes = new ButtonType("Yes", ButtonBar.ButtonData.YES);
