@@ -717,8 +717,7 @@ public class Shadow4File implements RayFile {
             attribute = hdf5.H5Acreate2(locId, name, stringType, scalar,
                     hdf5.H5P_DEFAULT, hdf5.H5P_DEFAULT);
             requireId(attribute, "create attribute " + name);
-            buffer = new BytePointer(bytes.length + 1);
-            buffer.put(bytes, 0, bytes.length);
+            buffer = new BytePointer(value, StandardCharsets.UTF_8);
             check(hdf5.H5Awrite(attribute, stringType, buffer), "write attribute " + name);
         } finally {
             if (buffer != null) {
