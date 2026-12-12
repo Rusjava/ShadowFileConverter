@@ -22,7 +22,7 @@ import java.io.IOException;
 /**
  * Creates the {@link RayFile} implementation for a format.
  */
-final class RayFiles {
+public final class RayFiles {
 
     private RayFiles() {
     }
@@ -41,7 +41,7 @@ final class RayFiles {
      * @throws ShadowFiles.FileNotOpenedException when an interactive dialog is
      * cancelled
      */
-    static RayFile openForReading(RayFormat format, int maxNcol, int maxRays, File file)
+    public static RayFile openForReading(RayFormat format, int maxNcol, int maxRays, File file)
             throws IOException, ShadowFiles.EndOfLineException,
             ShadowFiles.FileIsCorruptedException, ShadowFiles.FileNotOpenedException {
         switch (format) {
@@ -67,7 +67,7 @@ final class RayFiles {
      * @return the writer
      * @throws IOException on I/O failure
      */
-    static RayFile openForWriting(RayFormat format, int ncol, int nrays, File file)
+    public static RayFile openForWriting(RayFormat format, int ncol, int nrays, File file)
             throws IOException, ShadowFiles.EndOfLineException,
             ShadowFiles.FileIsCorruptedException, ShadowFiles.FileNotOpenedException {
         switch (format) {

@@ -19,7 +19,7 @@ package com.lpi.shadowfileconverter;
 /**
  * Ray-set file formats understood by the converter.
  */
-enum RayFormat {
+public enum RayFormat {
 
     /**
      * SHADOW3 binary file with Fortran 77 record markers.
