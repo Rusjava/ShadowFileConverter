@@ -70,7 +70,7 @@ public class Shadow4File implements RayFile {
      * Dataset names used by {@code S4Beam.column_short_names_with_column_number()}.
      */
     private static final String[] COLUMN_NAMES = {
-        " 1: X", " 2: Y", " 3: Z", " 4: X'", " 5: Y'", " 6: Z'",
+        " 1: X", " 2: Y", " 3: Z", " 4: X'", " 5: Z'", " 6: Z'",
         " 7: Ex\u209B", " 8: Ey\u209B", " 9: Ez\u209B",
         "10: Flag", "11: K", "12: Idx", "13: Opt. Path",
         "14: Phase\u209B", "15: Phase\u209A",
